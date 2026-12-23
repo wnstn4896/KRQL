@@ -1,8 +1,6 @@
 // krql: 데이터베이스를 열고 표준 입력의 KRQL 문장을 실행한다.
 // 종료 코드: 0 성공, 1 문장 오류, 2 사용법, 입출력, 저장소 오류
 
-#include <unistd.h>
-
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -22,6 +20,7 @@
 #include "admin/log.h"
 #include "admin/session.h"
 #include "admin/shell.h"
+#include "admin/terminal.h"
 #include "executor/catalog.h"
 #include "executor/executor.h"
 #include "recovery/storage_engine.h"
@@ -102,7 +101,7 @@ int create(const Options& options) {
 }
 
 int run_input(krql::Session& session) {
-    if (::isatty(STDIN_FILENO) == 1) {
+    if (krql::input_is_terminal()) {
         return krql::run_interactive(session, std::cin, std::cout, std::cerr);
     }
     std::string source{std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};

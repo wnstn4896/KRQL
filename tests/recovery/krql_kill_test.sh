@@ -6,6 +6,8 @@ krql=$1
 krql_wal=$2
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
+# Git Bash의 /tmp를 Windows 프로그램도 아는 경로로 바꾼다.
+if command -v cygpath > /dev/null; then dir=$(cygpath -m "$dir"); fi
 failed=0
 recovered=0
 

@@ -6,6 +6,8 @@ wal_bin=$2
 check_bin=$3
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
+# Git Bash의 /tmp를 Windows 프로그램도 아는 경로로 바꾼다.
+if command -v cygpath > /dev/null; then dir=$(cygpath -m "$dir"); fi
 failed=0
 
 # check 이름 기대종료코드 기대stdout 기대stderr의시작 (실제 결과는 $code, $dir/out, $dir/err)
@@ -185,16 +187,17 @@ for arguments in '--unknown' 'a b'; do
     "$check_bin" $arguments > "$dir/out" 2> "$dir/err"; code=$?
     check "krql-check: 잘못된 사용법: $arguments" 2 '' '사용법: '
 done
-mkfifo "$dir/pipe"
-"$bin" "$dir/db" < "$dir/pipe" > /dev/null 2>&1 &
+# 입력이 끝나지 않는 동안 krql은 데이터베이스를 열고 있다.
+while [ ! -e "$dir/stop" ]; do sleep 0.05; done | "$bin" "$dir/db" > /dev/null 2>&1 &
 krql_pid=$!
-exec 9> "$dir/pipe"
 tries=0
 until "$check_bin" "$dir/db" > "$dir/out" 2> "$dir/err"; code=$?; [ $code = 2 ] || [ $tries = 100 ]; do
     tries=$((tries + 1)); sleep 0.05
 done
 check "krql-check: 쓰는 중" 2 '' 'S009 '
-exec 9>&-
+run "$dir/db" < "$dir/select.krql"
+check "두 번째 krql" 2 '' 'S009 '
+: > "$dir/stop"
 wait $krql_pid
 
 echo '점검; [학생]에서 모든 행을 조회;' > "$dir/check.krql"
@@ -207,7 +210,8 @@ echo "'하나'로 백업; '하나'로 백업;" > "$dir/backup.krql"
 (cd "$dir/work" && "$bin" "$dir/db" < "$dir/backup.krql") > "$dir/out" 2> "$dir/err"; code=$?
 sed -i -E 's/\(.*\)/(N)/' "$dir/out"
 check "백업" 1 '백업 완료: backup/하나 (N)' 'E019 2번째 문장: '
-[ "$(ls -A "$dir/work/backup")" = '하나' ] && [ "$(ls -A "$dir/work/backup/하나" | tr '\n' ' ')" = 'krql.db krql.wal ' ] ||
+[ "$(ls -A "$dir/work/backup")" = '.lock
+하나' ] && [ "$(ls -A "$dir/work/backup/하나" | tr '\n' ' ')" = 'krql.db krql.wal ' ] ||
     { echo "실패: 백업 폴더의 내용"; failed=1; }
 cp -r "$dir/work/backup/하나" "$dir/restored"
 run_check restored
@@ -221,11 +225,10 @@ cp "$dir/db/krql.wal" "$dir/restored/krql.wal"
 run "$dir/restored" < "$dir/select.krql"
 check "원본의 WAL과 섞음" 2 '' 'S011 '
 
-if [ -w /dev/full ]; then
-    "$bin" "$dir/db" < "$dir/select.krql" > /dev/full 2> "$dir/err"; code=$?
-    : > "$dir/out"
-    check "출력 실패" 2 '' 'krql: 결과를 출력하지 못했습니다'
-fi
+# 읽기 전용으로 연 파일에는 출력할 수 없다.
+"$bin" "$dir/db" < "$dir/select.krql" 2> "$dir/err" 1< "$dir/select.krql"; code=$?
+: > "$dir/out"
+check "출력 실패" 2 '' 'krql: 결과를 출력하지 못했습니다'
 
 # 터미널에서는 프롬프트를 보여 주고 오류 뒤에도 계속한다.
 if command -v script > /dev/null; then

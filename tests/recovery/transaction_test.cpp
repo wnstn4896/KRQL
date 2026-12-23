@@ -332,6 +332,26 @@ TEST(Recovery, SyncsWalBeforeUsingItAfterProcessDeath) {
     db.check_consistency();
 }
 
+// 체크포인트에서 바꾼 WAL의 이름이 정전 뒤 되돌아온 경우. 이미 반영된 변경을 다시 읽는다.
+TEST(Recovery, WalFromBeforeCheckpointGivesSameContent) {
+    Database db;
+    create_table(db);
+    db.run(insert(1, "가"));
+    db.run("시작;");
+    db.run(insert(2, "나"));
+    db.run("취소;");
+    db.run(insert(3, "다"));
+    const std::string before = db.dump();
+    const auto old_wal = db.disk().content(SimDisk::kWal);
+    db.engine().checkpoint(CheckpointReason::Close);
+    ASSERT_LT(db.disk().content(SimDisk::kWal).size(), old_wal.size());
+    db.disk().content(SimDisk::kWal) = old_wal;
+    db.reopen();
+    ASSERT_TRUE(db.engine().recovery());
+    EXPECT_EQ(db.dump(), before);
+    db.check_consistency();
+}
+
 TEST(Recovery, OlderWalIsS012) {
     Database db;
     create_table(db);

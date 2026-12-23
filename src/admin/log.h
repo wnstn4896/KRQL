@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "recovery/storage_engine.h"
+#include "storage/platform.h"
 
 namespace krql {
 
@@ -22,7 +23,6 @@ public:
     Log(std::filesystem::path path, std::ostream& err);
     Log(const Log&) = delete;
     Log& operator=(const Log&) = delete;
-    ~Log();
 
     // 줄바꿈을 비롯한 제어 문자는 빈칸으로 바꾼다.
     void write(LogLevel level, std::string_view message);
@@ -32,7 +32,7 @@ private:
 
     std::filesystem::path path_;
     std::ostream* err_;
-    int fd_ = -1;
+    AppendFile file_;
     bool reported_ = false;
     bool line_is_broken_ = false;  // 앞 줄을 끝까지 쓰지 못했다.
 };

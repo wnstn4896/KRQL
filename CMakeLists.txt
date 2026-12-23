@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(krql LANGUAGES CXX)
+project(krql VERSION 1.0.0 LANGUAGES CXX)
 
 option(KRQL_SANITIZE "ASan과 UBSan을 켠다" OFF)
 option(KRQL_BUILD_TESTS "테스트를 빌드한다" ON)
@@ -10,11 +10,43 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # GoogleTest도 같은 옵션으로 빌드되도록 전체에 적용한다.
-if(KRQL_SANITIZE)
+# Windows의 MinGW에는 ASan이 없고 UBSan은 멈춤 방식만 있다.
+if(KRQL_SANITIZE AND WIN32)
+  add_compile_options(-fsanitize=undefined -fsanitize-trap=undefined)
+elseif(KRQL_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all
                       -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
 endif()
+
+if(WIN32)
+  enable_language(RC)
+  set(platform windows)
+  # 2GB를 넘는 파일 위치
+  add_compile_definitions(_FILE_OFFSET_BITS=64)
+  # 설치할 DLL이 없게 한다.
+  add_link_options(-static)
+  # MinGW가 넣는 기본 매니페스트는 우리 것과 충돌하므로 빈 파일로 바꾼다.
+  file(WRITE ${CMAKE_BINARY_DIR}/manifest/empty.cpp "")
+  execute_process(
+    COMMAND ${CMAKE_CXX_COMPILER} -c empty.cpp -o default-manifest.o
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/manifest
+    COMMAND_ERROR_IS_FATAL ANY)
+  add_link_options(-B${CMAKE_BINARY_DIR}/manifest)
+else()
+  set(platform posix)
+endif()
+
+# Windows에서 실행 파일에 아이콘, 버전, UTF-8 설정을 넣는다. 다른 곳에서는 아무것도 하지 않는다.
+function(krql_program target)
+  if(WIN32)
+    set(rc ${CMAKE_CURRENT_BINARY_DIR}/${target}.rc)
+    configure_file(${PROJECT_SOURCE_DIR}/src/windows/program.rc.in ${rc} @ONLY)
+    set_property(SOURCE ${rc} PROPERTY OBJECT_DEPENDS
+      "${PROJECT_SOURCE_DIR}/installer/krql.ico;${PROJECT_SOURCE_DIR}/src/windows/krql.manifest")
+    target_sources(${target} PRIVATE ${rc} ${PROJECT_SOURCE_DIR}/src/windows/binary_stdio.cpp)
+  endif()
+endfunction()
 
 # 경고 옵션은 우리 코드에만 적용한다.
 add_library(krql_warnings INTERFACE)
@@ -38,6 +70,7 @@ add_library(krql_storage STATIC
   src/storage/node_page.cpp
   src/storage/page.cpp
   src/storage/page_file.cpp
+  src/storage/platform_${platform}.cpp
   src/storage/slotted_page.cpp
   src/storage/storage_error.cpp
   src/storage/table.cpp)
@@ -67,19 +100,24 @@ add_library(krql_admin STATIC
   src/admin/offline_check.cpp
   src/admin/session.cpp
   src/admin/shell.cpp
-  src/admin/status.cpp)
+  src/admin/status.cpp
+  src/admin/terminal_${platform}.cpp)
 target_link_libraries(krql_admin PUBLIC krql_executor PRIVATE krql_warnings)
 
 add_executable(krql src/admin/krql.cpp)
+krql_program(krql)
 target_link_libraries(krql PRIVATE krql_admin krql_warnings)
 
 add_executable(krql-check src/admin/krql_check.cpp)
+krql_program(krql-check)
 target_link_libraries(krql-check PRIVATE krql_admin krql_warnings)
 
 add_executable(krql-wal src/recovery/krql_wal.cpp)
+krql_program(krql-wal)
 target_link_libraries(krql-wal PRIVATE krql_recovery krql_warnings)
 
 add_executable(krql-parse src/parser/krql_parse.cpp)
+krql_program(krql-parse)
 target_link_libraries(krql-parse PRIVATE krql_parser krql_warnings)
 
 if(KRQL_BUILD_TESTS)

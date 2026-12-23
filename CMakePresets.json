@@ -23,11 +23,35 @@
         "KRQL_SANITIZE": "OFF",
         "KRQL_BUILD_TESTS": "OFF"
       }
+    },
+    {
+      "name": "windows-debug",
+      "inherits": "debug",
+      "displayName": "Windows Debug (UBSan)",
+      "binaryDir": "${sourceDir}/build/windows-debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-release",
+      "inherits": "release",
+      "displayName": "Windows Release",
+      "binaryDir": "${sourceDir}/build/windows-release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "windows-debug", "configurePreset": "windows-debug" },
+    { "name": "windows-release", "configurePreset": "windows-release" }
   ],
   "testPresets": [
     {
@@ -35,6 +59,7 @@
       "configurePreset": "debug",
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "jobs": 8 }
-    }
+    },
+    { "name": "windows-debug", "inherits": "debug", "configurePreset": "windows-debug" }
   ]
 }

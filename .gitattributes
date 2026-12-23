@@ -1,2 +1,3 @@
 # 운영체제와 상관없이 LF로 저장하고 LF로 꺼낸다.
 * text=auto eol=lf
+*.ico binary
