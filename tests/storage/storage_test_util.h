@@ -94,6 +94,10 @@ public:
         errno = disk_->fsync_error;
         return disk_->fsync_error == 0 ? 0 : -1;
     }
+    int ftruncate(off_t size) override {
+        disk_->content.resize(static_cast<std::size_t>(size));
+        return 0;
+    }
     off_t size() override { return static_cast<off_t>(disk_->content.size()); }
 
 private:

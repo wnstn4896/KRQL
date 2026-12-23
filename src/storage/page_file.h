@@ -21,10 +21,19 @@ struct FileMetrics {
 class PageFile {
 public:
     // 빈 파일에 0번 페이지를 쓰고 fsync한다.
-    static PageFile format(std::unique_ptr<File> file);
+    static PageFile format(std::unique_ptr<File> file, std::uint64_t database_id = 0);
 
     // 이미 있는 파일을 검사하고 연다. 순서: 형식, 버전, 체크섬, 파일 크기
     static PageFile load(std::unique_ptr<File> file);
+
+    // 검사하지 않고 연다. 0번 페이지도 깨져 있을 수 있는 복구에서만 쓴다.
+    static PageFile attach(std::unique_ptr<File> file);
+
+    // 디스크에 있는 파일이 load의 조건에 맞는지 검사한다.
+    void check_file();
+
+    // 0번 페이지의 체크섬이 틀려도 읽는다. 만든 뒤 바뀌지 않는 값이라 쓰다 꺼져도 그대로다.
+    std::uint64_t read_database_id();
 
     void read(PageId id, Page& page);
     void write(PageId id, Page& page);
@@ -40,7 +49,6 @@ public:
 private:
     explicit PageFile(std::unique_ptr<File> file);
 
-    std::size_t read_up_to(PageId id, Page& page);
     void verify(const Page& page, PageId id);
 
     std::unique_ptr<File> file_;

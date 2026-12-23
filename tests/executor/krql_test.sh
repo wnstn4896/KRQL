@@ -1,7 +1,8 @@
 #!/bin/sh
-# krql의 인자, 출력, 종료 코드를 확인한다. 사용법: krql_test.sh <krql>
+# krql의 인자, 출력, 종료 코드를 확인한다. 사용법: krql_test.sh <krql> <krql-wal>
 set -u
 bin=$1
+wal_bin=$2
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
 failed=0
@@ -55,11 +56,52 @@ check "문장 오류" 1 '' 'E004 1번째 문장: '
 check "기본 폴더는 data" 1 '데이터베이스 생성: data' 'E001 1번째 문장: '
 
 for arguments in '--buffer-pages' '--buffer-pages 7' '--buffer-pages 8x' '--buffer-pages -8' \
+                 '--wal-limit' '--wal-limit 0' '--wal-limit 1x' '--wal-limit 99999999999' \
                  '--unknown' 'a b' '--create a b' '--create --buffer-pages 8'; do
     # shellcheck disable=SC2086
     run $arguments < /dev/null
     check "잘못된 사용법: $arguments" 2 '' '사용법: '
 done
+
+run --wal-limit 1 --buffer-pages 8 "$dir/db" < "$dir/select.krql"
+check "옵션 순서" 0 '학번 | 이름
+1 | 김하늘
+(1행)' ''
+
+echo "시작; [학생]에 (2, '이바다')를 삽입;" > "$dir/open.krql"
+run "$dir/db" < "$dir/open.krql"
+check "확정하지 않고 끝냄" 0 '트랜잭션 시작
+1행 삽입' '확정하지 않은 트랜잭션을 취소했습니다'
+
+run_wal() { "$wal_bin" "$@" > "$dir/out" 2> "$dir/err"; code=$?; }
+
+cp -r "$dir/db" "$dir/copy"
+lsn=$(($(od -An -tu4 -j16 -N4 "$dir/copy/krql.wal")))
+run_wal "$dir/copy"
+check "정상 종료 뒤의 빈 WAL" 0 "시작 LSN $lsn
+끝 LSN $lsn" ''
+
+printf 'garbage' >> "$dir/copy/krql.wal"
+before=$(cksum < "$dir/copy/krql.wal")
+run_wal --bytes "$dir/copy"
+check "끊긴 WAL" 1 "시작 LSN $lsn
+LSN ${lsn}에서 끊김: 7바이트가 남아 있음" ''
+[ "$before" = "$(cksum < "$dir/copy/krql.wal")" ] || { echo "실패: krql-wal이 WAL을 고침"; failed=1; }
+
+run "$dir/copy" < "$dir/select.krql"
+check "끊긴 WAL로 열기" 0 '학번 | 이름
+1 | 김하늘
+(1행)' '복구: 레코드 0개 중 0개를 다시 실행하고 0개를 되돌렸습니다 ('
+grep -q "^복구: LSN ${lsn}에서 WAL이 끊겨 뒤의 7바이트를 버렸습니다$" "$dir/err" ||
+    { echo "실패: 끊김 알림이 없음"; failed=1; }
+
+rm "$dir/copy/krql.wal"
+run "$dir/copy" < "$dir/select.krql"
+check "WAL이 없음" 2 '' 'S011 '
+run_wal "$dir/copy"
+check "krql-wal: WAL이 없음" 2 '' 'S011 '
+run_wal --unknown
+check "krql-wal: 잘못된 사용법" 2 '' '사용법: '
 
 if [ -w /dev/full ]; then
     "$bin" "$dir/db" < "$dir/select.krql" > /dev/full 2> "$dir/err"; code=$?

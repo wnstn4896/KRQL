@@ -16,6 +16,7 @@ namespace {
 // 공통 헤더
 constexpr std::size_t kChecksumOffset = 0;
 constexpr std::size_t kPageIdOffset = 4;
+constexpr std::size_t kLsnOffset = 8;
 constexpr std::size_t kTypeOffset = 16;
 
 // 파일 헤더
@@ -26,6 +27,7 @@ constexpr std::size_t kPageSizeOffset = 32;
 constexpr std::size_t kPageCountOffset = 36;
 constexpr std::size_t kFreeHeadOffset = 40;
 constexpr std::size_t kCatalogRootOffset = 44;
+constexpr std::size_t kDatabaseIdOffset = 48;
 
 // 빈 페이지
 constexpr std::size_t kNextFreeOffset = 20;
@@ -66,6 +68,11 @@ std::uint64_t load_u64(const Page& page, std::size_t offset) {
            (static_cast<std::uint64_t>(load_u32(page, offset + 4)) << 32U);
 }
 
+void store_u64(Page& page, std::size_t offset, std::uint64_t value) {
+    store_u32(page, offset, static_cast<std::uint32_t>(value));
+    store_u32(page, offset + 4, static_cast<std::uint32_t>(value >> 32U));
+}
+
 void init_common_header(Page& page, PageId id, PageType type) {
     page.fill(0);
     store_u32(page, kPageIdOffset, id);
@@ -74,6 +81,14 @@ void init_common_header(Page& page, PageId id, PageType type) {
 
 PageId page_id(const Page& page) {
     return load_u32(page, kPageIdOffset);
+}
+
+Lsn page_lsn(const Page& page) {
+    return load_u64(page, kLsnOffset);
+}
+
+void set_page_lsn(Page& page, Lsn lsn) {
+    store_u64(page, kLsnOffset, lsn);
 }
 
 void init_header_page(Page& page) {
@@ -133,6 +148,14 @@ PageId header_catalog_root(const Page& page) {
 
 void set_header_catalog_root(Page& page, PageId id) {
     store_u32(page, kCatalogRootOffset, id);
+}
+
+std::uint64_t header_database_id(const Page& page) {
+    return load_u64(page, kDatabaseIdOffset);
+}
+
+void set_header_database_id(Page& page, std::uint64_t id) {
+    store_u64(page, kDatabaseIdOffset, id);
 }
 
 PageId free_page_next(const Page& page) {

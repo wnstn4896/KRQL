@@ -5,10 +5,12 @@
 
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,22 +20,22 @@
 #include "executor/catalog.h"
 #include "executor/executor.h"
 #include "executor/shell.h"
-#include "storage/buffer_pool.h"
-#include "storage/page_file.h"
+#include "recovery/storage_engine.h"
 
 namespace {
 
 struct Options {
     bool create = false;
-    std::size_t buffer_pages = krql::BufferPool::kDefaultCapacity;
+    krql::StorageEngine::Options engine;
     std::filesystem::path directory = "data";
 };
 
-std::optional<std::size_t> parse_buffer_pages(std::string_view text) {
+// min 이상인 정수가 아니면 nullopt
+std::optional<std::size_t> parse_number(std::string_view text, std::size_t min) {
     std::size_t value = 0;
     const char* end = text.data() + text.size();
     const auto [stop, error] = std::from_chars(text.data(), end, value);
-    if (error != std::errc() || stop != end || value < krql::Executor::kMinBufferPages) {
+    if (error != std::errc() || stop != end || value < min) {
         return std::nullopt;
     }
     return value;
@@ -41,20 +43,32 @@ std::optional<std::size_t> parse_buffer_pages(std::string_view text) {
 
 // 사용법에 맞지 않으면 nullopt
 std::optional<Options> parse_options(const std::vector<std::string>& arguments) {
+    constexpr std::size_t kMegabyte = 1U << 20U;
+    constexpr std::size_t kMaxMegabytes = std::numeric_limits<std::uint32_t>::max();
     Options options;
     std::size_t next = 0;
-    if (next < arguments.size() && arguments[next] == "--create") {
+    if (!arguments.empty() && arguments[0] == "--create") {
         options.create = true;
         ++next;
-    } else if (next < arguments.size() && arguments[next] == "--buffer-pages") {
-        if (next + 1 == arguments.size()) {
+    }
+    while (!options.create && next + 1 < arguments.size() && arguments[next].starts_with("--")) {
+        const std::string& name = arguments[next];
+        const std::string& value = arguments[next + 1];
+        if (name == "--buffer-pages") {
+            const auto pages = parse_number(value, krql::Executor::kMinBufferPages);
+            if (!pages) {
+                return std::nullopt;
+            }
+            options.engine.buffer_pages = *pages;
+        } else if (name == "--wal-limit") {
+            const auto megabytes = parse_number(value, 1);
+            if (!megabytes || *megabytes > kMaxMegabytes) {
+                return std::nullopt;
+            }
+            options.engine.wal_limit = *megabytes * kMegabyte;
+        } else {
             return std::nullopt;
         }
-        const auto pages = parse_buffer_pages(arguments[next + 1]);
-        if (!pages) {
-            return std::nullopt;
-        }
-        options.buffer_pages = *pages;
         next += 2;
     }
     if (next < arguments.size()) {
@@ -68,17 +82,15 @@ std::optional<Options> parse_options(const std::vector<std::string>& arguments) 
 }
 
 int create(const Options& options) {
-    krql::BufferPool pool(krql::create_database(options.directory),
-                          krql::Executor::kMinBufferPages);
-    krql::Catalog::create(pool);
-    pool.flush();
+    const auto engine = krql::StorageEngine::create(options.directory, options.engine);
+    krql::Catalog::create(engine->pool());
+    engine->commit();
+    engine->close();
     std::cout << "데이터베이스 생성: " << options.directory.string() << std::endl;
     return krql::kExitOk;
 }
 
-int run(const Options& options) {
-    krql::BufferPool pool(krql::open_database(options.directory), options.buffer_pages);
-    krql::Executor executor(pool);
+int run_input(krql::Executor& executor) {
     if (::isatty(STDIN_FILENO) == 1) {
         return krql::run_interactive(executor, std::cin, std::cout, std::cerr);
     }
@@ -90,13 +102,26 @@ int run(const Options& options) {
     return krql::run_batch(executor, std::move(source), std::cout, std::cerr);
 }
 
+int run(const Options& options) {
+    const auto engine = krql::StorageEngine::open(options.directory, options.engine);
+    if (engine->recovery()) {
+        std::cerr << krql::describe(*engine->recovery()) << std::endl;
+    }
+    krql::Executor executor(*engine);
+    const int code = run_input(executor);
+    if (code != krql::kExitFailure) {
+        engine->close();
+    }
+    return code;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     const auto options = parse_options({argv + 1, argv + argc});
     if (!options) {
         std::cerr << "사용법: krql --create [데이터 폴더]\n"
-                     "        krql [--buffer-pages 페이지수] [데이터 폴더]\n"
+                     "        krql [--buffer-pages 페이지수] [--wal-limit MB] [데이터 폴더]\n"
                      "데이터 폴더를 생략하면 data를 씁니다. 페이지 수는 "
                   << krql::Executor::kMinBufferPages << " 이상이어야 합니다.\n";
         return krql::kExitFailure;

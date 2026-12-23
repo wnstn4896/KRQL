@@ -10,6 +10,7 @@ namespace krql {
 // 모든 페이지는 체크섬, 번호, LSN, 종류를 담은 20바이트 헤더로 시작한다. 정수는 리틀 엔디언이다.
 
 using PageId = std::uint32_t;
+using Lsn = std::uint64_t;  // WAL 전체에서의 바이트 위치
 
 constexpr std::size_t kPageSize = 8192;
 constexpr PageId kHeaderPageId = 0;
@@ -32,6 +33,7 @@ std::uint32_t load_u32(const Page& page, std::size_t offset);
 std::uint64_t load_u64(const Page& page, std::size_t offset);
 void store_u16(Page& page, std::size_t offset, std::uint16_t value);
 void store_u32(Page& page, std::size_t offset, std::uint32_t value);
+void store_u64(Page& page, std::size_t offset, std::uint64_t value);
 
 // 페이지를 0으로 지우고 종류에 맞는 빈 상태로 만든다. 체크섬은 쓰지 않는다.
 void init_header_page(Page& page);
@@ -42,6 +44,10 @@ void init_slotted_page(Page& page, PageId id);
 void init_common_header(Page& page, PageId id, PageType type);
 
 PageId page_id(const Page& page);
+
+// 페이지에 마지막으로 적용된 WAL 레코드의 끝 위치
+Lsn page_lsn(const Page& page);
+void set_page_lsn(Page& page, Lsn lsn);
 
 PageType page_type(const Page& page);
 
@@ -55,6 +61,8 @@ PageId header_free_head(const Page& page);
 void set_header_free_head(Page& page, PageId id);
 PageId header_catalog_root(const Page& page);
 void set_header_catalog_root(Page& page, PageId id);
+std::uint64_t header_database_id(const Page& page);
+void set_header_database_id(Page& page, std::uint64_t id);
 
 constexpr std::uint32_t kFormatVersion = 1;
 
