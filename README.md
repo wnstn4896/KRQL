@@ -86,20 +86,22 @@ build/release/krql < 문장.krql
 
 ### Windows 설치 프로그램
 
-설치 프로그램은 아직 배포하지 않아 직접 만들어야 합니다. [Inno Setup 6](https://jrsoftware.org/isinfo.php)을 설치한 뒤 실행합니다.
-
-```bash
-cmake --preset windows-release
-cmake --build --preset windows-release --target installer
-```
-
-`build/windows-release/installer/`에 `KRQL-1.0.0-setup.exe`와 해시를 적은 `SHA256SUMS.txt`가 생깁니다.
+[Releases](https://github.com/wnstn4896/KRQL/releases/latest)에서 `KRQL-1.0.0-setup.exe`를 내려받아 실행합니다. Windows 10 1903 이상의 64비트가 필요합니다.
 
 - 관리자 권한 없이 현재 사용자에게만 설치합니다.
 - 시작 메뉴의 `KRQL`로 열면 데이터베이스는 `문서\KRQL\data`에, 백업은 `문서\KRQL\backup`에 생깁니다.
 - 새 버전은 그대로 덮어 설치합니다. `krql`이 실행 중이면 먼저 끝내야 합니다.
 - 제거해도 `문서\KRQL`은 지우지 않습니다.
 - 코드 서명이 없어서 Windows가 "알 수 없는 게시자"라고 경고할 수 있습니다. PowerShell의 `Get-FileHash`로 계산한 값이 `SHA256SUMS.txt`와 같은지 확인하세요.
+
+누구나 설치해서 사용할 수 있습니다. 수정과 재배포는 허용하지 않습니다.
+
+설치 프로그램을 직접 만들려면 [Inno Setup 6](https://jrsoftware.org/isinfo.php)을 설치한 뒤 실행합니다. `build/windows-release/installer/`에 설치 프로그램과 해시를 적은 `SHA256SUMS.txt`가 생깁니다.
+
+```bash
+cmake --preset windows-release
+cmake --build --preset windows-release --target installer
+```
 
 설치와 제거의 시험은 시작 메뉴와 사용자 PATH를 잠시 바꾸므로 `ctest`에 넣지 않았습니다. 끝나면 PATH를 되돌리고, KRQL이 이미 설치되어 있거나 `문서\KRQL`이 있으면 시작하지 않습니다.
 
@@ -260,4 +262,4 @@ v1.0에서는 조인, 집계, 정렬, NULL, MVCC, 동시 접속, 네트워크 �
 
 명세와 설계 결정, 검증, 장애 진단은 제가 하고, 구현과 테스트 작성은 AI(Claude)가 명세에 따라 맡습니다.
 
-실행 코드는 C++ 표준 라이브러리와 POSIX API만 사용합니다. 테스트에는 GoogleTest를 씁니다.
+실행 코드는 C++ 표준 라이브러리와 운영체제 API(POSIX, Win32)만 사용합니다. 테스트에는 GoogleTest를 씁니다.
