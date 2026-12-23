@@ -28,6 +28,7 @@ constexpr std::size_t kPageCountOffset = 36;
 constexpr std::size_t kFreeHeadOffset = 40;
 constexpr std::size_t kCatalogRootOffset = 44;
 constexpr std::size_t kDatabaseIdOffset = 48;
+constexpr std::size_t kFreeCountOffset = 56;
 
 // 빈 페이지
 constexpr std::size_t kNextFreeOffset = 20;
@@ -142,6 +143,14 @@ void set_header_free_head(Page& page, PageId id) {
     store_u32(page, kFreeHeadOffset, id);
 }
 
+std::uint32_t header_free_count(const Page& page) {
+    return load_u32(page, kFreeCountOffset);
+}
+
+void set_header_free_count(Page& page, std::uint32_t count) {
+    store_u32(page, kFreeCountOffset, count);
+}
+
 PageId header_catalog_root(const Page& page) {
     return load_u32(page, kCatalogRootOffset);
 }
@@ -189,6 +198,9 @@ void verify_page(const Page& page, PageId expected_id) {
                        header_free_head(page) >= header_page_count(page) ||
                        header_catalog_root(page) >= header_page_count(page)) {
                 problem = "파일 헤더의 페이지 수나 페이지 번호가 올바르지 않습니다";
+            } else if (header_free_count(page) >= header_page_count(page) ||
+                       (header_free_count(page) == 0) != (header_free_head(page) == kNoPage)) {
+                problem = "파일 헤더의 빈 페이지 수가 올바르지 않습니다";
             }
             break;
         case PageType::Free:

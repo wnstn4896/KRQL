@@ -74,7 +74,7 @@ void sort_by_id(std::vector<Frame*>& frames) {
 
 BufferPool::BufferPool(PageFile file, std::size_t capacity, PageLog* log)
     : BufferPool(Unread{}, std::move(file), capacity, log) {
-    reload_page_count();
+    reload_header();
 }
 
 std::unique_ptr<BufferPool> BufferPool::open_for_recovery(PageFile file, std::size_t capacity,
@@ -185,11 +185,14 @@ PageGuard BufferPool::allocate() {
         PageGuard guard = fetch(free_head);
         const PageId next =
             page_type(guard.page()) == PageType::Free ? free_page_next(guard.page()) : free_head;
-        if (next == free_head || next >= page_count_) {
+        if (next == free_head || next >= page_count_ ||
+            (next == kNoPage) != (free_count_ == 1)) {
             throw StorageError(StorageErrorCode::S010, page_name(free_head),
                                "빈 페이지 목록이 올바르지 않습니다");
         }
-        set_header_free_head(header.mutable_page(), next);
+        Page& header_page = header.mutable_page();
+        set_header_free_head(header_page, next);
+        set_header_free_count(header_page, --free_count_);
         init_slotted_page(guard.mutable_page(), free_head);
         return guard;
     }
@@ -218,7 +221,9 @@ void BufferPool::free_page(PageId id) {
         throw std::logic_error("이미 반환한 페이지를 다시 반환하려고 했습니다");
     }
     init_free_page(guard.mutable_page(), id, header_free_head(header.page()));
-    set_header_free_head(header.mutable_page(), id);
+    Page& header_page = header.mutable_page();
+    set_header_free_head(header_page, id);
+    set_header_free_count(header_page, ++free_count_);
 }
 
 void BufferPool::flush() {
@@ -288,9 +293,13 @@ void BufferPool::discard_changes() {
     }
 }
 
-void BufferPool::reload_page_count() {
+void BufferPool::reload_header() {
     page_count_ = std::max(page_count_, 1U);  // 0번 페이지는 항상 있다.
-    page_count_ = header_page_count(fetch(kHeaderPageId).page());
+    {
+        const PageGuard header = fetch(kHeaderPageId);
+        page_count_ = header_page_count(header.page());
+        free_count_ = header_free_count(header.page());
+    }
     for (auto entry = table_.begin(); entry != table_.end();) {
         const std::size_t index = entry->second;
         Frame& frame = frames_[index];
@@ -312,6 +321,13 @@ StorageMetrics BufferPool::metrics() const {
     const FileMetrics& file = file_.metrics();
     return {hits_,           misses_,     evictions_,            file.page_reads,
             file.page_writes, file.fsyncs, file.checksum_failures};
+}
+
+BufferPoolState BufferPool::state() const {
+    const auto dirty = std::count_if(table_.begin(), table_.end(),
+                                     [this](const auto& e) { return frames_[e.second].dirty; });
+    return {frames_.size(), table_.size(), static_cast<std::size_t>(dirty), page_count_,
+            free_count_};
 }
 
 PageGuard BufferPool::pin(std::size_t index) {

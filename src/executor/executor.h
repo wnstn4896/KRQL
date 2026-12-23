@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "executor/access_path.h"
 #include "executor/catalog.h"
 #include "executor/row_codec.h"
 #include "parser/ast.h"
@@ -57,12 +59,21 @@ private:
     ExecuteResult run(const Select& statement);
     ExecuteResult run(const Update& statement);
     ExecuteResult run(const Delete& statement);
+    ExecuteResult run(const Explain& statement);
 
     const TableInfo& require_table(const std::string& name) const;
 
+    struct Scan {
+        AccessPath path;
+        std::uint64_t rows_read = 0;  // 조건을 검사한 행
+    };
+
     // 조건에 맞는 행마다 visit을 부른다. visit 안에서 데이터를 고치면 안 된다.
-    void for_each_match(const TableInfo& table, const std::optional<Condition>& where,
+    Scan for_each_match(const TableInfo& table, const std::optional<Condition>& where,
                         const std::function<void(RowId, Row&)>& visit) const;
+
+    // scan이 있으면 읽은 방법을 적는다.
+    QueryResult select(const Select& statement, Scan* scan) const;
 
     Row read_row(const TableInfo& table, RowId id) const;
     void check_unique(const TableInfo& table, const Value& key) const;

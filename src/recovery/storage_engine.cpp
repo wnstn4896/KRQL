@@ -95,7 +95,7 @@ void StorageEngine::commit() {
 void StorageEngine::rollback() {
     pool_->discard_changes();
     undo(wal_->last_lsn());
-    pool_->reload_page_count();
+    pool_->reload_header();
     checkpoint_if_needed();
 }
 
@@ -133,7 +133,7 @@ void StorageEngine::recover() {
     report.end_lsn = wal_->scan().end_lsn;
     report.redone = redo();
     report.undone = undo(wal_->scan().unfinished);
-    pool_->reload_page_count();
+    pool_->reload_header();
 
     // 파일이 열 수 있는 상태인지 확인한 뒤에만 WAL을 비운다.
     wal_->make_durable(wal_->end_lsn());

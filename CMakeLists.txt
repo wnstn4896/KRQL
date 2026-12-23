@@ -55,12 +55,17 @@ add_library(krql_executor STATIC
   src/executor/catalog.cpp
   src/executor/execute_error.cpp
   src/executor/executor.cpp
-  src/executor/row_codec.cpp
-  src/executor/shell.cpp)
+  src/executor/row_codec.cpp)
 target_link_libraries(krql_executor PUBLIC krql_parser krql_recovery PRIVATE krql_warnings)
 
-add_executable(krql src/executor/krql.cpp)
-target_link_libraries(krql PRIVATE krql_executor krql_warnings)
+add_library(krql_admin STATIC
+  src/admin/session.cpp
+  src/admin/shell.cpp
+  src/admin/status.cpp)
+target_link_libraries(krql_admin PUBLIC krql_executor PRIVATE krql_warnings)
+
+add_executable(krql src/admin/krql.cpp)
+target_link_libraries(krql PRIVATE krql_admin krql_warnings)
 
 add_executable(krql-wal src/recovery/krql_wal.cpp)
 target_link_libraries(krql-wal PRIVATE krql_recovery krql_warnings)

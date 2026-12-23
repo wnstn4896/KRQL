@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "executor/catalog.h"
@@ -19,5 +20,8 @@ struct AccessPath {
 // 조건의 열 이름과 자료형은 이미 확인했어야 한다.
 AccessPath choose_access_path(const TableInfo& table, const std::vector<const IndexInfo*>& indexes,
                               const std::optional<Condition>& where);
+
+// `실행계획`에 쓰는 설명. 방법 한 줄과, 인덱스를 쓰면 범위 한 줄
+std::string describe(const AccessPath& path, const TableInfo& table);
 
 }  // namespace krql

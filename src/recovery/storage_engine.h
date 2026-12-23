@@ -57,6 +57,7 @@ public:
 
     BufferPool& pool() { return *pool_; }
     const Wal& wal() const { return *wal_; }
+    const Options& options() const { return options_; }
 
     // 복구했을 때만 있다.
     const std::optional<RecoveryReport>& recovery() const { return recovery_; }

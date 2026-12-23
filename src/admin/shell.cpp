@@ -1,4 +1,4 @@
-#include "executor/shell.h"
+#include "admin/shell.h"
 
 #include <cstddef>
 #include <istream>
@@ -49,10 +49,10 @@ void print_result(std::ostream& out, const ExecuteResult& result) {
 }
 
 // 문장 하나를 실행하고 결과나 오류를 출력한다. number는 오류에 적을 문장 순서다.
-int run_statement(Executor& executor, const Statement& statement, std::size_t number,
+int run_statement(Session& session, const Statement& statement, std::size_t number,
                   std::ostream& out, std::ostream& err) {
     try {
-        print_result(out, executor.execute(statement));
+        print_result(out, session.execute(statement));
     } catch (const ExecuteError& error) {
         err << format_error(error, number) << '\n';
         return kExitStatementError;
@@ -89,7 +89,7 @@ ParsedInput parse_all(const std::string& source) {
     }
 }
 
-int execute_batch(Executor& executor, std::string source, std::ostream& out, std::ostream& err) {
+int execute_batch(Session& session, std::string source, std::ostream& out, std::ostream& err) {
     Parser parser(std::move(source));
     for (std::size_t number = 1;; ++number) {
         const ParseResult result = parser.next();
@@ -101,19 +101,19 @@ int execute_batch(Executor& executor, std::string source, std::ostream& out, std
         if (statement == nullptr) {
             return kExitOk;
         }
-        if (const int code = run_statement(executor, *statement, number, out, err);
+        if (const int code = run_statement(session, *statement, number, out, err);
             code != kExitOk) {
             return code;
         }
     }
 }
 
-int execute_interactive(Executor& executor, std::istream& in, std::ostream& out, std::ostream& err) {
+int execute_interactive(Session& session, std::istream& in, std::ostream& out, std::ostream& err) {
     std::string input;
     std::string line;
     while (true) {
         out << (!input.empty()               ? "  ... "
-                : executor.in_transaction() ? "krql*> "
+                : session.in_transaction() ? "krql*> "
                                             : "krql> ") << std::flush;
         if (!std::getline(in, line)) {
             out << '\n' << std::flush;
@@ -132,7 +132,7 @@ int execute_interactive(Executor& executor, std::istream& in, std::ostream& out,
             continue;
         }
         for (std::size_t i = 0; i < parsed.statements.size(); ++i) {
-            const int code = run_statement(executor, parsed.statements[i], i + 1, out, err);
+            const int code = run_statement(session, parsed.statements[i], i + 1, out, err);
             if (code == kExitFailure) {
                 return code;
             }
@@ -144,12 +144,12 @@ int execute_interactive(Executor& executor, std::istream& in, std::ostream& out,
 }
 
 // 확정하지 않은 트랜잭션을 정리한다. 저장소 오류로 끝날 때는 다음에 열 때 복구한다.
-int finish(Executor& executor, int code, std::ostream& err) {
+int finish(Session& session, int code, std::ostream& err) {
     if (code == kExitFailure) {
         return code;
     }
     try {
-        if (executor.cancel_open_transaction()) {
+        if (session.cancel_open_transaction()) {
             err << "확정하지 않은 트랜잭션을 취소했습니다\n";
         }
     } catch (const StorageError& error) {
@@ -161,12 +161,12 @@ int finish(Executor& executor, int code, std::ostream& err) {
 
 }  // namespace
 
-int run_batch(Executor& executor, std::string source, std::ostream& out, std::ostream& err) {
-    return finish(executor, execute_batch(executor, std::move(source), out, err), err);
+int run_batch(Session& session, std::string source, std::ostream& out, std::ostream& err) {
+    return finish(session, execute_batch(session, std::move(source), out, err), err);
 }
 
-int run_interactive(Executor& executor, std::istream& in, std::ostream& out, std::ostream& err) {
-    return finish(executor, execute_interactive(executor, in, out, err), err);
+int run_interactive(Session& session, std::istream& in, std::ostream& out, std::ostream& err) {
+    return finish(session, execute_interactive(session, in, out, err), err);
 }
 
 }  // namespace krql

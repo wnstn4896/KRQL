@@ -44,8 +44,8 @@ TEST(Executor, RunsEverySupportedSpecExample) {
         }
         db.check_consistency();
     }
-    EXPECT_EQ(supported, 18);
-    EXPECT_EQ(unsupported, 4);  // 실행계획, 상태, 점검, 백업
+    EXPECT_EQ(supported, 19);
+    EXPECT_EQ(unsupported, 3);  // 상태, 점검, 백업은 admin이 처리한다.
 }
 
 TEST(Executor, SelectsRowsAndColumns) {
@@ -133,8 +133,9 @@ TEST(ExecutorError, EachCodeLeavesEverythingUnchanged) {
         {E011, "[학생]에서 [학과] = '수학'인 행의 [학번]을 9로 수정;", ""},
         {E012, "테이블 [새표]를 생성 ([가] 문자열(501) 기본키);", ""},
         {E012, "[빈표]의 [본문]에 인덱스 [새색인]을 생성;", ""},
-        {E013, "실행계획 [학생]에서 모든 행을 조회;", "아직 지원하지 않는 문장입니다"},
-        {E013, "상태 조회;", ""},
+        {E001, "실행계획 [없음]에서 모든 행을 조회;", ""},
+        {E002, "실행계획 [학생]에서 [없음] = 1인 행을 조회;", ""},
+        {E013, "상태 조회;", "아직 지원하지 않는 문장입니다"},
         {E013, "점검;", ""},
         {E013, "'b1'로 백업;", ""},
         {E014, create_wide_table("큰표", 85), ""},
