@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.25)
+project(krql LANGUAGES CXX)
+
+option(KRQL_SANITIZE "ASan과 UBSan을 켠다" OFF)
+option(KRQL_BUILD_TESTS "테스트를 빌드한다" ON)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# GoogleTest도 같은 옵션으로 빌드되도록 전체에 적용한다.
+if(KRQL_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all
+                      -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+# 경고 옵션은 우리 코드에만 적용한다.
+add_library(krql_warnings INTERFACE)
+target_compile_options(krql_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+
+add_library(krql_parser STATIC src/parser/lexer.cpp)
+target_include_directories(krql_parser PUBLIC src)
+target_link_libraries(krql_parser PRIVATE krql_warnings)
+
+if(KRQL_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

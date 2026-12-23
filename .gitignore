@@ -1,0 +1,65 @@
+# VSCode settings (local paths)
+.vscode/
+
+# 다른 편집기 / IDE
+.vs/
+.idea/
+.cache/
+*.swp
+*~
+
+# CMake 빌드 산출물
+/build*/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+CMakeCache.txt
+CMakeFiles/
+Testing/
+
+# 컴파일 결과물
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+*.out
+*.pdb
+*.ilk
+
+# 디버깅 / 성능 분석 결과
+*.stackdump
+core.[0-9]*
+vgcore.*
+perf.data*
+*.gcda
+*.gcno
+*.gcov
+
+# DBMS 실행 중 생기는 파일 (데이터, WAL, 백업, 로그)
+/data/
+/backup/
+/logs/
+*.log
+
+# 벤치마크용 대용량 생성 데이터
+/bench/data/
+
+# 장애 실험 정답 (진단 전 노출 방지)
+/ops/sealed/
+
+# 개인 설정 / 비밀 정보
+.env
+.env.*
+!.env.example
+CLAUDE.md
+CLAUDE.local.md
+.claude/settings.local.json
+
+# 운영체제
+.DS_Store
+Thumbs.db
+desktop.ini
