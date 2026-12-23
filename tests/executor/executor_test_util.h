@@ -11,6 +11,8 @@
 
 #include "executor/executor.h"
 #include "parser/parser.h"
+#include "recovery/sim_disk.h"
+#include "recovery/storage_engine.h"
 #include "storage/btree.h"
 #include "storage/directory_page.h"
 #include "storage/storage_test_util.h"
@@ -26,22 +28,47 @@ inline Statement parse_one(const std::string& text) {
     return std::get<Statement>(std::move(result));
 }
 
-// 메모리 디스크 위의 데이터베이스. 버퍼 풀은 허용되는 가장 작은 크기로 둔다.
+// 가상 디스크 위의 데이터베이스. 버퍼 풀은 허용되는 가장 작은 크기로 둔다.
 class Database {
 public:
-    explicit Database(std::size_t buffer_pages = Executor::kMinBufferPages)
-        : disk_(new_disk()), buffer_pages_(buffer_pages) {
-        pool_ = open_pool(disk_, buffer_pages_);
-        Catalog::create(*pool_);
-        pool_->flush();
-        executor_ = std::make_unique<Executor>(*pool_);
+    explicit Database(StorageEngine::Options options = {Executor::kMinBufferPages,
+                                                        StorageEngine::kDefaultWalLimit})
+        : Database(std::make_unique<SimDisk>(), options) {
+        create();
     }
 
-    // flush하지 않고 연다. 실행기가 문장마다 디스크에 썼는지도 함께 확인된다.
-    void reopen() {
+    // 디스크만 준비한다. create()나 open()을 불러야 쓸 수 있다.
+    Database(std::unique_ptr<SimDisk> disk, StorageEngine::Options options)
+        : disk_(std::move(disk)), options_(options) {}
+
+    void create() {
+        engine_ = StorageEngine::create(disk_->create_data(), disk_->wal_store(), options_);
+        Catalog::create(engine_->pool());
+        engine_->commit();
+        engine_->close();
+        executor_ = std::make_unique<Executor>(*engine_);
+    }
+
+    void open() {
         executor_.reset();
-        pool_ = open_pool(disk_, buffer_pages_);
-        executor_ = std::make_unique<Executor>(*pool_);
+        engine_.reset();
+        engine_ = StorageEngine::open(disk_->open_data(), disk_->wal_store(), options_);
+        executor_ = std::make_unique<Executor>(*engine_);
+    }
+
+    // 정상 종료하지 않고 다시 연다. 확정한 변경이 있으면 WAL에서 복구된다.
+    void reopen() { open(); }
+
+    void close_and_reopen() {
+        engine_->close();
+        open();
+        EXPECT_FALSE(engine_->recovery());
+    }
+
+    // 디스크의 내용. 메모리에 기록하지 않은 변경이 남아 있으면 드러나도록 먼저 확정한다.
+    std::vector<SimDisk::Bytes> snapshot() {
+        engine_->commit();
+        return {disk_->content(SimDisk::kData), disk_->content(SimDisk::kWal)};
     }
 
     ExecuteResult run(const std::string& text) { return executor_->execute(parse_one(text)); }
@@ -57,13 +84,13 @@ public:
 
     // 모든 인덱스가 테이블의 행과 일치하고, 어디에도 속하지 않는 페이지가 없는지 확인한다.
     void check_consistency() {
-        std::size_t pages = 1 + count_free_pages(*pool_);  // 파일 헤더
-        pages += table_pages(header_catalog_root(pool_->fetch(0).page()));
+        std::size_t pages = 1 + count_free_pages(pool());  // 파일 헤더
+        pages += table_pages(header_catalog_root(pool().fetch(0).page()));
         for (const auto& [name, table] : executor_->catalog().tables()) {
             pages += table_pages(table.directory);
             const auto indexes = executor_->catalog().indexes_of(name);
             std::vector<std::vector<IndexEntry>> expected(indexes.size());
-            auto cursor = Table(*pool_, table.directory).scan();
+            auto cursor = Table(pool(), table.directory).scan();
             while (const auto found = cursor.next()) {
                 const Row row = decode_row(found->bytes, table.columns, "테스트");
                 for (std::size_t i = 0; i < indexes.size(); ++i) {
@@ -72,7 +99,7 @@ public:
             }
             for (std::size_t i = 0; i < indexes.size(); ++i) {
                 std::sort(expected[i].begin(), expected[i].end());
-                const BTree tree(*pool_, indexes[i]->root);
+                const BTree tree(pool(), indexes[i]->root);
                 const BTreeStats stats = tree.inspect();
                 pages += stats.leaf_pages + stats.internal_pages;
                 std::vector<IndexEntry> actual;
@@ -83,27 +110,58 @@ public:
                 ASSERT_EQ(actual, expected[i]) << indexes[i]->name;
             }
         }
-        ASSERT_EQ(pages, pool_->page_count());
+        ASSERT_EQ(pages, pool().page_count());
     }
 
-    Disk& disk() { return *disk_; }
-    BufferPool& pool() { return *pool_; }
+    // 모든 정의와 행을 글로 적는다. 두 데이터베이스의 내용이 같은지 비교할 때 쓴다.
+    std::string dump() {
+        std::string text;
+        for (const auto& [name, table] : executor_->catalog().tables()) {
+            text += "[" + name + "]";
+            std::vector<std::string> indexes;
+            for (const IndexInfo* index : executor_->catalog().indexes_of(name)) {
+                indexes.push_back(" " + index->name);
+            }
+            std::sort(indexes.begin(), indexes.end());
+            for (const std::string& index : indexes) {
+                text += index;
+            }
+            for (const Row& row : rows("[" + name + "]에서 모든 행을 조회;")) {
+                text += "\n";
+                for (const Value& value : row) {
+                    std::visit([&text](const auto& v) {
+                        if constexpr (std::is_same_v<std::decay_t<decltype(v)>, std::string>) {
+                            text += v + "|";
+                        } else {
+                            text += std::to_string(v) + "|";
+                        }
+                    }, value);
+                }
+            }
+            text += "\n";
+        }
+        return text;
+    }
+
+    SimDisk& disk() { return *disk_; }
+    StorageEngine& engine() { return *engine_; }
+    BufferPool& pool() { return engine_->pool(); }
     Executor& executor() { return *executor_; }
 
 private:
     std::size_t table_pages(PageId root) {
         std::size_t pages = 0;
         for (PageId id = root; id != kNoPage; ++pages) {
-            const PageGuard directory = pool_->fetch(id);
+            const PageGuard directory = pool().fetch(id);
             pages += directory_count(directory.page());
             id = directory_next(directory.page());
         }
         return pages;
     }
 
-    std::shared_ptr<Disk> disk_;
-    std::size_t buffer_pages_;
-    std::unique_ptr<BufferPool> pool_;
+    std::unique_ptr<SimDisk> disk_;
+    StorageEngine::Options options_;
+    std::unique_ptr<StorageEngine> engine_;
     std::unique_ptr<Executor> executor_;
 };
 

@@ -17,6 +17,8 @@ std::string_view code_text(StorageErrorCode code) {
         case StorageErrorCode::S008: return "S008";
         case StorageErrorCode::S009: return "S009";
         case StorageErrorCode::S010: return "S010";
+        case StorageErrorCode::S011: return "S011";
+        case StorageErrorCode::S012: return "S012";
     }
     return "S???";
 }

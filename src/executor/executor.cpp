@@ -155,19 +155,60 @@ KeyType key_type_of(const ColumnDefinition& column) {
 }  // namespace
 
 ExecuteResult Executor::execute(const Statement& statement) {
-    return std::visit(
+    ExecuteResult result = std::visit(
         [this](const auto& s) -> ExecuteResult {
             using T = std::decay_t<decltype(s)>;
-            if constexpr (std::is_same_v<T, Begin> || std::is_same_v<T, Commit> ||
-                          std::is_same_v<T, Rollback> || std::is_same_v<T, Explain> ||
-                          std::is_same_v<T, Status> || std::is_same_v<T, Check> ||
-                          std::is_same_v<T, Backup>) {
+            if constexpr (std::is_same_v<T, Explain> || std::is_same_v<T, Status> ||
+                          std::is_same_v<T, Check> || std::is_same_v<T, Backup>) {
                 throw ExecuteError(ExecuteErrorCode::E013, "아직 지원하지 않는 문장입니다");
             } else {
                 return run(s);
             }
         },
         statement);
+    if (!in_transaction_) {
+        engine_->commit();  // 바꾼 것이 없으면 아무것도 쓰지 않는다.
+    }
+    return result;
+}
+
+// ---- 트랜잭션 ----
+
+ExecuteResult Executor::run(const Begin&) {
+    if (in_transaction_) {
+        throw ExecuteError(ExecuteErrorCode::E015, "이미 트랜잭션을 시작했습니다");
+    }
+    in_transaction_ = true;
+    return std::string("트랜잭션 시작");
+}
+
+ExecuteResult Executor::run(const Commit&) {
+    require_transaction();
+    engine_->commit();
+    in_transaction_ = false;
+    return std::string("트랜잭션 확정");
+}
+
+ExecuteResult Executor::run(const Rollback&) {
+    require_transaction();
+    cancel_open_transaction();
+    return std::string("트랜잭션 취소");
+}
+
+void Executor::require_transaction() const {
+    if (!in_transaction_) {
+        throw ExecuteError(ExecuteErrorCode::E016, "시작한 트랜잭션이 없습니다");
+    }
+}
+
+bool Executor::cancel_open_transaction() {
+    if (!in_transaction_) {
+        return false;
+    }
+    engine_->rollback();
+    catalog_ = Catalog(*pool_);  // 되돌린 정의를 다시 읽는다.
+    in_transaction_ = false;
+    return true;
 }
 
 const TableInfo& Executor::require_table(const std::string& name) const {
@@ -212,7 +253,6 @@ ExecuteResult Executor::run(const CreateTable& statement) {
         const PageId root = BTree::create(*pool_, key_type_of(table.columns[*primary]));
         catalog_.add_index({primary_index_name(table.name), table.name, *primary, root, true, {}});
     }
-    pool_->flush();
     return "테이블 " + quoted(statement.table) + " 생성";
 }
 
@@ -229,7 +269,6 @@ ExecuteResult Executor::run(const CreateIndex& statement) {
     for_each_match(table, std::nullopt,
                    [&](RowId id, Row& row) { tree.insert(row[column], id); });
     catalog_.add_index({statement.index, table.name, column, root, false, {}});
-    pool_->flush();
     return "인덱스 " + quoted(statement.index) + " 생성";
 }
 
@@ -242,7 +281,6 @@ ExecuteResult Executor::run(const DropTable& statement) {
     }
     Table(*pool_, table.directory).drop();
     catalog_.remove_table(statement.name);
-    pool_->flush();
     return "테이블 " + quoted(statement.name) + " 제거";
 }
 
@@ -253,7 +291,6 @@ ExecuteResult Executor::run(const DropIndex& statement) {
     }
     BTree(*pool_, index->root).drop();
     catalog_.remove_index(statement.name);
-    pool_->flush();
     return "인덱스 " + quoted(statement.name) + " 제거";
 }
 
@@ -279,7 +316,6 @@ ExecuteResult Executor::run(const Insert& statement) {
     for (const IndexInfo* index : catalog_.indexes_of(table.name)) {
         BTree(*pool_, index->root).insert(statement.values[index->column], id);
     }
-    pool_->flush();
     return std::string("1행 삽입");
 }
 
@@ -368,9 +404,6 @@ ExecuteResult Executor::run(const Update& statement) {
             }
         }
     }
-    if (!targets.empty()) {
-        pool_->flush();
-    }
     return std::to_string(targets.size()) + "행 수정";
 }
 
@@ -387,9 +420,6 @@ ExecuteResult Executor::run(const Delete& statement) {
             BTree(*pool_, index->root).erase(row[index->column], id);
         }
         rows.erase(id);
-    }
-    if (!targets.empty()) {
-        pool_->flush();
     }
     return std::to_string(targets.size()) + "행 삭제";
 }

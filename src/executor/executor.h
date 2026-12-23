@@ -9,6 +9,7 @@
 #include "executor/catalog.h"
 #include "executor/row_codec.h"
 #include "parser/ast.h"
+#include "recovery/storage_engine.h"
 #include "storage/buffer_pool.h"
 
 namespace krql {
@@ -21,23 +22,33 @@ struct QueryResult {
 // 조회는 QueryResult, 나머지는 "1행 삽입" 같은 한 줄 설명
 using ExecuteResult = std::variant<QueryResult, std::string>;
 
-// 문장을 하나씩 실행한다. BufferPool보다 오래 쓰면 안 된다.
+// 문장을 하나씩 실행한다. StorageEngine보다 오래 쓰면 안 된다.
 //
-// ExecuteError와 S008은 아무것도 바꾸기 전에 난다. 그 밖의 StorageError가 나면 메모리의
-// 페이지가 일부만 바뀐 상태일 수 있으므로 flush하지 말고 끝내야 한다.
+// `시작` 없이 실행한 문장은 하나씩 자동으로 확정한다.
+// ExecuteError와 S008은 아무것도 바꾸기 전에 나므로 트랜잭션을 이어 갈 수 있다. 그 밖의
+// StorageError가 나면 메모리의 내용을 믿을 수 없으므로 그대로 끝내고 다시 열어 복구해야 한다.
 class Executor {
 public:
     // 노드를 나눌 때 여러 페이지를 동시에 고정한다.
     static constexpr std::size_t kMinBufferPages = 8;
 
-    explicit Executor(BufferPool& pool) : pool_(&pool), catalog_(pool) {}
+    explicit Executor(StorageEngine& engine)
+        : engine_(&engine), pool_(&engine.pool()), catalog_(engine.pool()) {}
 
-    // 바꾼 것이 있으면 디스크에 쓰고 나서 돌아온다.
+    // 자동으로 확정하는 문장과 `확정`은 바꾼 것이 디스크에 남은 뒤에 돌아온다.
     ExecuteResult execute(const Statement& statement);
+
+    bool in_transaction() const { return in_transaction_; }
+
+    // 확정하지 않은 트랜잭션이 있으면 취소하고 true를 돌려준다.
+    bool cancel_open_transaction();
 
     const Catalog& catalog() const { return catalog_; }
 
 private:
+    ExecuteResult run(const Begin& statement);
+    ExecuteResult run(const Commit& statement);
+    ExecuteResult run(const Rollback& statement);
     ExecuteResult run(const CreateTable& statement);
     ExecuteResult run(const CreateIndex& statement);
     ExecuteResult run(const DropTable& statement);
@@ -56,8 +67,12 @@ private:
     Row read_row(const TableInfo& table, RowId id) const;
     void check_unique(const TableInfo& table, const Value& key) const;
 
-    BufferPool* pool_;  // 소유하지 않는다.
+    void require_transaction() const;
+
+    StorageEngine* engine_;  // 소유하지 않는다.
+    BufferPool* pool_;       // engine_의 버퍼 풀
     Catalog catalog_;
+    bool in_transaction_ = false;
 };
 
 }  // namespace krql

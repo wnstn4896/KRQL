@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <optional>
 #include <random>
 
 #include "executor/execute_error.h"
@@ -105,7 +106,7 @@ std::string where(const RandomCondition& condition) {
 }
 
 constexpr unsigned kShards = 8;
-constexpr int kStatements = 500;
+constexpr int kStatements = 500;  // 이와 별도로 시작, 확정, 취소를 섞는다.
 class ExecutorRandom : public testing::TestWithParam<unsigned> {};
 INSTANTIATE_TEST_SUITE_P(Shard, ExecutorRandom, testing::Range(0U, kShards));
 
@@ -126,6 +127,7 @@ TEST_P(ExecutorRandom, BehavesLikeSimpleModel) {
     }
 
     std::vector<Row> model;
+    std::optional<std::vector<Row>> saved;  // 트랜잭션 중이면 시작할 때의 모델
     int rejected = 0;
     // 양쪽에서 실행하고, 기대한 결과나 기본키 오류가 같이 나는지 본다.
     const auto change = [&](const std::string& text, const std::string& expected, bool duplicate) {
@@ -142,7 +144,22 @@ TEST_P(ExecutorRandom, BehavesLikeSimpleModel) {
     };
 
     for (int i = 0; i < kStatements; ++i) {
-        if (i == kStatements / 2) {  // 이미 있는 행으로 인덱스를 만든다.
+        if (random.below(12) == 0) {
+            const bool commit = random.below(2) == 0;
+            const std::string text = !saved ? "시작;" : commit ? "확정;" : "취소;";
+            for (Database* db : {&plain, &indexed}) {
+                db->run(text);
+            }
+            if (!saved) {
+                saved = model;
+            } else {
+                model = commit ? model : *saved;
+                saved.reset();
+            }
+        }
+        if (i >= kStatements / 2 && !saved &&
+            indexed.executor().catalog().find_index("값_색인") == nullptr) {
+            // 이미 있는 행으로 인덱스를 만든다.
             indexed.run("[표]의 [값]에 인덱스 [값_색인]을 생성;");
         }
         const std::size_t action = random.below(100);
@@ -200,9 +217,15 @@ TEST_P(ExecutorRandom, BehavesLikeSimpleModel) {
         }
         ASSERT_NO_FATAL_FAILURE(plain.check_consistency());
         ASSERT_NO_FATAL_FAILURE(indexed.check_consistency());
-        if (i % 100 == 99) {
+        if (i % 50 == 49) {
+            // 확정하지 않은 채 다시 열면 시작하기 전으로 돌아간다.
             plain.reopen();
             indexed.reopen();
+            model = saved ? *saved : model;
+            saved.reset();
+        } else if (i % 50 == 24 && !saved) {
+            plain.close_and_reopen();
+            indexed.close_and_reopen();
         }
     }
     std::sort(model.begin(), model.end());

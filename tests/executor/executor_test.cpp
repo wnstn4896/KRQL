@@ -32,6 +32,9 @@ TEST(Executor, RunsEverySupportedSpecExample) {
     int supported = 0;
     int unsupported = 0;
     for (const std::string& line : spec_lines("krql-ok")) {
+        if (line == "취소;") {
+            db.run("시작;");  // 예시에서는 바로 앞의 `확정`이 트랜잭션을 끝냈다.
+        }
         try {
             db.run(line);
             ++supported;
@@ -41,8 +44,8 @@ TEST(Executor, RunsEverySupportedSpecExample) {
         }
         db.check_consistency();
     }
-    EXPECT_EQ(supported, 15);
-    EXPECT_EQ(unsupported, 7);
+    EXPECT_EQ(supported, 18);
+    EXPECT_EQ(unsupported, 4);  // 실행계획, 상태, 점검, 백업
 }
 
 TEST(Executor, SelectsRowsAndColumns) {
@@ -130,20 +133,19 @@ TEST(ExecutorError, EachCodeLeavesEverythingUnchanged) {
         {E011, "[학생]에서 [학과] = '수학'인 행의 [학번]을 9로 수정;", ""},
         {E012, "테이블 [새표]를 생성 ([가] 문자열(501) 기본키);", ""},
         {E012, "[빈표]의 [본문]에 인덱스 [새색인]을 생성;", ""},
-        {E013, "시작;", "아직 지원하지 않는 문장입니다"},
-        {E013, "확정;", ""},
-        {E013, "취소;", ""},
-        {E013, "실행계획 [학생]에서 모든 행을 조회;", ""},
+        {E013, "실행계획 [학생]에서 모든 행을 조회;", "아직 지원하지 않는 문장입니다"},
         {E013, "상태 조회;", ""},
         {E013, "점검;", ""},
         {E013, "'b1'로 백업;", ""},
         {E014, create_wide_table("큰표", 85), ""},
+        {E016, "확정;", "시작한 트랜잭션이 없습니다"},
+        {E016, "취소;", ""},
     };
 
     Database db;
     add_students(db);
     db.run("테이블 [빈표]를 생성 ([본문] 문자열(501));");
-    const auto content = db.disk().content;
+    const auto content = db.snapshot();
     for (const ErrorCase& c : cases) {
         try {
             db.run(c.statement);
@@ -154,9 +156,8 @@ TEST(ExecutorError, EachCodeLeavesEverythingUnchanged) {
                 EXPECT_EQ(error.what(), c.message);
             }
         }
-        // 메모리에서도 바뀐 것이 없으면 flush해도 디스크가 그대로다.
-        db.pool().flush();
-        ASSERT_TRUE(db.disk().content == content) << c.statement;
+        // 메모리에서도 바뀐 것이 없으면 확정해도 디스크가 그대로다.
+        ASSERT_TRUE(db.snapshot() == content) << c.statement;
     }
     db.check_consistency();
 }
@@ -175,14 +176,13 @@ TEST(ExecutorError, TooLongRowIsS008AndChangesNothing) {
     const std::string full = "'" + repeat("가", 1000) + "'";
     db.run("[글]에 (1, 'a', 'b', 'c')을 삽입;");
     db.run("[글]에 (2, " + full + ", " + full + ", 'c')을 삽입;");
-    const auto content = db.disk().content;
+    const auto content = db.snapshot();
     for (const std::string& statement :
          {"[글]에 (3, " + full + ", " + full + ", " + full + ")을 삽입;",
           // 1번 행은 들어가지만 2번 행이 너무 길어진다. 1번도 바뀌면 안 된다.
           "[글]에서 모든 행의 [다]를 " + full + "로 수정;"}) {
         expect_storage_error(StorageErrorCode::S008, [&] { db.run(statement); });
-        db.pool().flush();
-        EXPECT_TRUE(db.disk().content == content);
+        EXPECT_TRUE(db.snapshot() == content);
     }
 }
 

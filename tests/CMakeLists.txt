@@ -35,6 +35,21 @@ target_compile_definitions(krql_storage_tests PRIVATE
   KRQL_PAGE_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/page_examples.txt")
 gtest_discover_tests(krql_storage_tests)
 
+add_executable(krql_recovery_tests
+  recovery/crash_test.cpp
+  recovery/transaction_test.cpp
+  recovery/wal_test.cpp)
+target_include_directories(krql_recovery_tests PRIVATE .)
+target_link_libraries(krql_recovery_tests PRIVATE krql_executor krql_warnings GTest::gtest_main)
+target_compile_definitions(krql_recovery_tests PRIVATE
+  KRQL_PAGE_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/page_examples.txt"
+  KRQL_WAL_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/wal_examples.txt")
+gtest_discover_tests(krql_recovery_tests)
+
+add_test(NAME Krql.KilledProcess
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/recovery/krql_kill_test.sh
+          $<TARGET_FILE:krql> $<TARGET_FILE:krql-wal>)
+
 add_executable(krql_executor_tests
   executor/access_path_test.cpp
   executor/catalog_test.cpp
@@ -50,4 +65,4 @@ target_compile_definitions(krql_executor_tests PRIVATE
 gtest_discover_tests(krql_executor_tests)
 
 add_test(NAME Krql.CommandLine
-  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/executor/krql_test.sh $<TARGET_FILE:krql>)
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/executor/krql_test.sh $<TARGET_FILE:krql> $<TARGET_FILE:krql-wal>)

@@ -3,12 +3,15 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
+#include <string>
 
 namespace krql {
 
-// 데이터 파일에 필요한 POSIX 호출만 모은 인터페이스.
+// 데이터 파일과 WAL에 필요한 POSIX 호출만 모은 인터페이스.
 // 반환값과 errno의 의미는 같은 이름의 POSIX 함수와 같다. 테스트에서는 실패를 흉내 내는 데 쓴다.
 class File {
 public:
@@ -20,6 +23,7 @@ public:
     virtual ssize_t pread(void* buffer, std::size_t size, off_t offset) = 0;
     virtual ssize_t pwrite(const void* buffer, std::size_t size, off_t offset) = 0;
     virtual int fsync() = 0;
+    virtual int ftruncate(off_t size) = 0;
     virtual off_t size() = 0;
 };
 
@@ -35,5 +39,26 @@ std::unique_ptr<File> create_data_file(const std::filesystem::path& directory);
 
 // 폴더에 새로 만든 파일 이름이 디스크에 남도록 한다.
 void sync_directory(const std::filesystem::path& directory);
+
+// 데이터 폴더의 krql.wal을 연다. 없으면 nullptr를 돌려준다.
+std::unique_ptr<File> open_wal_file(const std::filesystem::path& directory, bool read_only);
+
+// 빈 krql.wal.new를 만든다. 이미 있으면 비운다.
+std::unique_ptr<File> create_new_wal_file(const std::filesystem::path& directory);
+
+// krql.wal.new의 이름을 krql.wal로 바꾸고, 바뀐 이름이 디스크에 남도록 한다.
+void publish_new_wal_file(const std::filesystem::path& directory);
+
+// 남아 있는 krql.wal.new를 지운다. 없으면 아무것도 하지 않는다.
+void remove_new_wal_file(const std::filesystem::path& directory);
+
+// 신호로 중단되거나 일부만 처리되면 이어서 한다. 실패하면 target을 적은 S006을 던진다.
+// read_up_to는 파일 끝을 만나면 그때까지 읽은 바이트 수를 돌려준다.
+std::size_t read_up_to(File& file, std::span<std::uint8_t> out, off_t offset,
+                       const std::string& target);
+void write_all(File& file, std::span<const std::uint8_t> data, off_t offset,
+               const std::string& target);
+void sync_file(File& file, const std::string& target);
+off_t file_size(File& file, const std::string& target);
 
 }  // namespace krql

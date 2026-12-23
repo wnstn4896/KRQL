@@ -89,9 +89,7 @@ ParsedInput parse_all(const std::string& source) {
     }
 }
 
-}  // namespace
-
-int run_batch(Executor& executor, std::string source, std::ostream& out, std::ostream& err) {
+int execute_batch(Executor& executor, std::string source, std::ostream& out, std::ostream& err) {
     Parser parser(std::move(source));
     for (std::size_t number = 1;; ++number) {
         const ParseResult result = parser.next();
@@ -110,11 +108,13 @@ int run_batch(Executor& executor, std::string source, std::ostream& out, std::os
     }
 }
 
-int run_interactive(Executor& executor, std::istream& in, std::ostream& out, std::ostream& err) {
+int execute_interactive(Executor& executor, std::istream& in, std::ostream& out, std::ostream& err) {
     std::string input;
     std::string line;
     while (true) {
-        out << (input.empty() ? "krql> " : "  ... ") << std::flush;
+        out << (!input.empty()               ? "  ... "
+                : executor.in_transaction() ? "krql*> "
+                                            : "krql> ") << std::flush;
         if (!std::getline(in, line)) {
             out << '\n' << std::flush;
             return kExitOk;
@@ -141,6 +141,32 @@ int run_interactive(Executor& executor, std::istream& in, std::ostream& out, std
             }
         }
     }
+}
+
+// 확정하지 않은 트랜잭션을 정리한다. 저장소 오류로 끝날 때는 다음에 열 때 복구한다.
+int finish(Executor& executor, int code, std::ostream& err) {
+    if (code == kExitFailure) {
+        return code;
+    }
+    try {
+        if (executor.cancel_open_transaction()) {
+            err << "확정하지 않은 트랜잭션을 취소했습니다\n";
+        }
+    } catch (const StorageError& error) {
+        err << error.what() << '\n';
+        return kExitFailure;
+    }
+    return code;
+}
+
+}  // namespace
+
+int run_batch(Executor& executor, std::string source, std::ostream& out, std::ostream& err) {
+    return finish(executor, execute_batch(executor, std::move(source), out, err), err);
+}
+
+int run_interactive(Executor& executor, std::istream& in, std::ostream& out, std::ostream& err) {
+    return finish(executor, execute_interactive(executor, in, out, err), err);
 }
 
 }  // namespace krql
