@@ -11,22 +11,12 @@
 namespace krql {
 namespace {
 
-std::shared_ptr<Disk> new_disk() {
-    auto disk = std::make_shared<Disk>();
-    PageFile::format(open_fake(disk));
-    return disk;
-}
-
-std::unique_ptr<BufferPool> open_pool(const std::shared_ptr<Disk>& disk, std::size_t capacity) {
-    return std::make_unique<BufferPool>(PageFile::load(open_fake(disk)), capacity);
-}
-
 // 1번부터 count번까지 "행 번호"가 하나씩 든 페이지를 만들어 저장한다.
 std::shared_ptr<Disk> disk_with_pages(PageId count) {
     auto disk = new_disk();
     const auto pool = open_pool(disk, 4);
     for (PageId id = 1; id <= count; ++id) {
-        PageGuard guard = pool->allocate_slotted();
+        PageGuard guard = pool->allocate();
         EXPECT_EQ(guard.id(), id);
         SlottedPage(guard.mutable_page()).insert(bytes("행 " + std::to_string(id)));
     }
@@ -55,7 +45,7 @@ TEST(BufferPool, SurvivesReopenOnRealFile) {
     {
         BufferPool pool(create_database(temp.path()), 2);
         for (int i = 0; i < 5; ++i) {
-            PageGuard guard = pool.allocate_slotted();
+            PageGuard guard = pool.allocate();
             SlottedPage(guard.mutable_page()).insert(bytes("행 " + std::to_string(guard.id())));
         }
         pool.free_page(2);
@@ -64,7 +54,7 @@ TEST(BufferPool, SurvivesReopenOnRealFile) {
     EXPECT_EQ(std::filesystem::file_size(temp.path() / "krql.db"), 6 * kPageSize);
     BufferPool pool(open_database(temp.path()), 2);
     EXPECT_EQ(first_row(pool.fetch(5)), "행 5");
-    EXPECT_EQ(pool.allocate_slotted().id(), 2U);
+    EXPECT_EQ(pool.allocate().id(), 2U);
 }
 
 TEST(BufferPool, FreeListIsLifoAndPersistent) {
@@ -76,11 +66,11 @@ TEST(BufferPool, FreeListIsLifoAndPersistent) {
         pool->flush();
     }
     const auto pool = open_pool(disk, 4);
-    EXPECT_EQ(pool->allocate_slotted().id(), 4U);
-    PageGuard reused = pool->allocate_slotted();
+    EXPECT_EQ(pool->allocate().id(), 4U);
+    PageGuard reused = pool->allocate();
     EXPECT_EQ(reused.id(), 2U);
     EXPECT_EQ(first_row(reused), "(없음)");  // 이전 내용은 남지 않는다.
-    EXPECT_EQ(pool->allocate_slotted().id(), 5U);
+    EXPECT_EQ(pool->allocate().id(), 5U);
     EXPECT_EQ(pool->page_count(), 6U);
 }
 
@@ -224,7 +214,7 @@ TEST(BufferPool, FailedFlushCanBeRetriedButFailedFsyncCannot) {
     expect_storage_error(StorageErrorCode::S006, [&] { pool->flush(); });
     disk->fsync_error = 0;
     expect_storage_error(StorageErrorCode::S006, [&] { pool->fetch(1); });  // 메모리에 있어도 거부
-    expect_storage_error(StorageErrorCode::S006, [&] { pool->allocate_slotted(); });
+    expect_storage_error(StorageErrorCode::S006, [&] { pool->allocate(); });
     expect_storage_error(StorageErrorCode::S006, [&] { pool->flush(); });
 }
 
@@ -279,7 +269,7 @@ TEST_P(BufferPoolRandom, BehavesLikeSimpleModel) {
         const std::size_t action = below(100);
         const std::string row = "값 " + std::to_string(i);
         if (action < 30 || model.empty()) {
-            PageGuard guard = pool->allocate_slotted();
+            PageGuard guard = pool->allocate();
             if (!free_pages.empty()) {
                 ASSERT_EQ(guard.id(), free_pages.back());
                 free_pages.pop_back();

@@ -5,6 +5,8 @@
 #include <span>
 
 #include "storage/crc32c.h"
+#include "storage/directory_page.h"
+#include "storage/node_page.h"
 #include "storage/slotted_page.h"
 #include "storage/storage_error.h"
 
@@ -23,15 +25,10 @@ constexpr std::size_t kFormatVersionOffset = 28;
 constexpr std::size_t kPageSizeOffset = 32;
 constexpr std::size_t kPageCountOffset = 36;
 constexpr std::size_t kFreeHeadOffset = 40;
+constexpr std::size_t kCatalogRootOffset = 44;
 
 // 빈 페이지
 constexpr std::size_t kNextFreeOffset = 20;
-
-void init_common(Page& page, PageId id, PageType type) {
-    page.fill(0);
-    store_u32(page, kPageIdOffset, id);
-    page[kTypeOffset] = static_cast<std::uint8_t>(type);
-}
 
 std::uint32_t compute_checksum(const Page& page) {
     return crc32c(std::span(page).subspan(kPageIdOffset));
@@ -64,8 +61,23 @@ void store_u32(Page& page, std::size_t offset, std::uint32_t value) {
     store_u16(page, offset + 2, static_cast<std::uint16_t>(value >> 16U));
 }
 
+std::uint64_t load_u64(const Page& page, std::size_t offset) {
+    return static_cast<std::uint64_t>(load_u32(page, offset)) |
+           (static_cast<std::uint64_t>(load_u32(page, offset + 4)) << 32U);
+}
+
+void init_common_header(Page& page, PageId id, PageType type) {
+    page.fill(0);
+    store_u32(page, kPageIdOffset, id);
+    page[kTypeOffset] = static_cast<std::uint8_t>(type);
+}
+
+PageId page_id(const Page& page) {
+    return load_u32(page, kPageIdOffset);
+}
+
 void init_header_page(Page& page) {
-    init_common(page, kHeaderPageId, PageType::Header);
+    init_common_header(page, kHeaderPageId, PageType::Header);
     std::copy(kMagic.begin(), kMagic.end(), page.begin() + kMagicOffset);
     store_u32(page, kFormatVersionOffset, kFormatVersion);
     store_u32(page, kPageSizeOffset, kPageSize);
@@ -74,12 +86,12 @@ void init_header_page(Page& page) {
 }
 
 void init_free_page(Page& page, PageId id, PageId next_free) {
-    init_common(page, id, PageType::Free);
+    init_common_header(page, id, PageType::Free);
     store_u32(page, kNextFreeOffset, next_free);
 }
 
 void init_slotted_page(Page& page, PageId id) {
-    init_common(page, id, PageType::Slotted);
+    init_common_header(page, id, PageType::Slotted);
     SlottedPage::init_layout(page);
 }
 
@@ -115,6 +127,14 @@ void set_header_free_head(Page& page, PageId id) {
     store_u32(page, kFreeHeadOffset, id);
 }
 
+PageId header_catalog_root(const Page& page) {
+    return load_u32(page, kCatalogRootOffset);
+}
+
+void set_header_catalog_root(Page& page, PageId id) {
+    store_u32(page, kCatalogRootOffset, id);
+}
+
 PageId free_page_next(const Page& page) {
     return load_u32(page, kNextFreeOffset);
 }
@@ -143,8 +163,9 @@ void verify_page(const Page& page, PageId expected_id) {
             if (id != kHeaderPageId) {
                 problem = "파일 헤더가 0번이 아닌 페이지에 있습니다";
             } else if (header_page_count(page) == 0 ||
-                       header_free_head(page) >= header_page_count(page)) {
-                problem = "파일 헤더의 페이지 수나 빈 페이지 번호가 올바르지 않습니다";
+                       header_free_head(page) >= header_page_count(page) ||
+                       header_catalog_root(page) >= header_page_count(page)) {
+                problem = "파일 헤더의 페이지 수나 페이지 번호가 올바르지 않습니다";
             }
             break;
         case PageType::Free:
@@ -153,6 +174,9 @@ void verify_page(const Page& page, PageId expected_id) {
             }
             break;
         case PageType::Slotted: problem = SlottedPageView::find_problem(page); break;
+        case PageType::Directory: problem = find_directory_problem(page); break;
+        case PageType::Leaf:
+        case PageType::Internal: problem = NodeView::find_problem(page); break;
         default:
             problem = "알 수 없는 페이지 종류입니다 (" +
                       std::to_string(static_cast<int>(page_type(page))) + ")";

@@ -14,8 +14,10 @@
 #include <string>
 #include <vector>
 
+#include "storage/buffer_pool.h"
 #include "storage/file.h"
 #include "storage/page.h"
+#include "storage/page_file.h"
 #include "storage/slotted_page.h"
 #include "storage/storage_error.h"
 
@@ -109,6 +111,26 @@ private:
 
 inline std::unique_ptr<File> open_fake(const std::shared_ptr<Disk>& disk) {
     return std::make_unique<FakeFile>(disk);
+}
+
+inline std::shared_ptr<Disk> new_disk() {
+    auto disk = std::make_shared<Disk>();
+    PageFile::format(open_fake(disk));
+    return disk;
+}
+
+inline std::unique_ptr<BufferPool> open_pool(const std::shared_ptr<Disk>& disk,
+                                             std::size_t capacity) {
+    return std::make_unique<BufferPool>(PageFile::load(open_fake(disk)), capacity);
+}
+
+// 파일 헤더에서 시작하는 빈 페이지 목록의 길이
+inline std::size_t count_free_pages(BufferPool& pool) {
+    std::size_t count = 0;
+    for (PageId id = header_free_head(pool.fetch(0).page()); id != kNoPage; ++count) {
+        id = free_page_next(pool.fetch(id).page());
+    }
+    return count;
 }
 
 // 테스트가 끝나면 지워지는 임시 폴더

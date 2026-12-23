@@ -23,10 +23,12 @@ add_test(NAME KrqlParse.CommandLine
   COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/parser/krql_parse_test.sh $<TARGET_FILE:krql-parse>)
 
 add_executable(krql_storage_tests
+  storage/btree_test.cpp
   storage/buffer_pool_test.cpp
   storage/page_file_test.cpp
   storage/page_test.cpp
-  storage/slotted_page_test.cpp)
+  storage/slotted_page_test.cpp
+  storage/table_test.cpp)
 target_include_directories(krql_storage_tests PRIVATE .)
 target_link_libraries(krql_storage_tests PRIVATE krql_storage krql_warnings GTest::gtest_main)
 target_compile_definitions(krql_storage_tests PRIVATE

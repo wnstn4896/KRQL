@@ -29,13 +29,17 @@ target_include_directories(krql_parser PUBLIC src)
 target_link_libraries(krql_parser PRIVATE krql_warnings)
 
 add_library(krql_storage STATIC
+  src/storage/btree.cpp
   src/storage/buffer_pool.cpp
   src/storage/crc32c.cpp
+  src/storage/directory_page.cpp
   src/storage/file.cpp
+  src/storage/node_page.cpp
   src/storage/page.cpp
   src/storage/page_file.cpp
   src/storage/slotted_page.cpp
-  src/storage/storage_error.cpp)
+  src/storage/storage_error.cpp
+  src/storage/table.cpp)
 target_include_directories(krql_storage PUBLIC src)
 target_link_libraries(krql_storage PRIVATE krql_warnings)
 

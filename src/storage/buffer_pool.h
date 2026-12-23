@@ -64,8 +64,9 @@ public:
 
     PageGuard fetch(PageId id);
 
-    // 빈 슬롯 페이지를 새로 받는다. 반환된 페이지가 있으면 먼저 쓴다.
-    PageGuard allocate_slotted();
+    // 새 페이지를 받는다. 반환된 페이지가 있으면 먼저 쓴다.
+    // 빈 슬롯 페이지 상태이며, 다른 종류가 필요하면 그 종류의 init 함수로 바꿔 쓴다.
+    PageGuard allocate();
 
     // 페이지를 빈 페이지 목록에 넣는다. 0번이거나, 고정 중이거나, 이미 빈 페이지면
     // std::logic_error를 던진다.
