@@ -8,7 +8,7 @@
 [학생]에서 [학과] = '컴퓨터공학'인 [이름], [학번]을 조회;
 ```
 
-> **개발 초기 단계입니다.** 아직 질의를 실행할 수 없으며, 학습용이므로 실제 데이터를 보관하는 데 쓰지 마세요.
+> **개발 초기 단계입니다.** 지금은 KRQL 문장을 분석해 JSON으로 보여 주기만 하고 질의를 실행하지는 못합니다. 학습용이므로 실제 데이터를 보관하는 데 쓰지 마세요.
 
 ## 목적
 
@@ -32,11 +32,54 @@
 - 조건 없이 모든 행을 다루려면 `모든 행`이라고 써야 합니다. 실수로 전체를 수정하거나 삭제하는 일을 막기 위해서입니다.
 - 조사가 받침과 맞지 않아도(`[학생]를`) 오류로 처리하지 않습니다.
 
+전체 문법과 오류 코드는 [문법 명세](docs/01_parser_spec.md)에, 세부 규칙을 정한 이유는 [설계 결정](docs/decisions.md)에 있습니다.
+
+## 빌드와 실행
+
+Linux 또는 WSL2에서 빌드합니다. Ubuntu 24.04 기준으로 필요한 도구는 다음과 같습니다.
+
+```bash
+sudo apt-get install -y build-essential cmake ninja-build git
+```
+
+```bash
+git clone https://github.com/wnstn4896/KRQL.git
+cd KRQL
+cmake --preset release
+cmake --build --preset release
+```
+
+`krql-parse`는 KRQL을 읽어 문장마다 JSON 한 줄을 출력합니다. 파일 경로를 주면 파일을, 없으면 표준 입력을 읽습니다.
+
+```bash
+echo "[학생]에서 [학번] = 20230001인 [이름]을 조회;" | build/release/krql-parse
+```
+
+```json
+{"kind":"select","table":"학생","columns":["이름"],"where":{"op":"=","column":"학번","value":20230001}}
+```
+
+문장이 잘못되면 오류 코드와 위치(줄:칸)를 알려 줍니다.
+
+```
+K103 1:8: 조건 없이 행을 지정했습니다. 전체를 다루려면 '모든 행'이라고 쓰세요
+```
+
+### 테스트
+
+ASan과 UBSan을 켠 상태로 실행합니다. 처음 구성할 때 GoogleTest를 내려받으므로 인터넷 연결이 필요합니다.
+
+```bash
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+```
+
 ## 진행 상황
 
 ### 1. 엔진 v1.0
 
-- [ ] 파서: 토큰화 구현 완료, 구문 분석 예정
+- [x] 파서
 - [ ] 페이지 저장과 버퍼 풀
 - [ ] 실행기와 B+Tree
 - [ ] WAL과 장애 복구
@@ -58,4 +101,4 @@ v1.0에서는 조인, 집계, 정렬, NULL, MVCC, 동시 접속, 네트워크 �
 
 명세와 설계 결정, 검증, 장애 진단은 제가 하고, 구현과 테스트 작성은 AI(Claude)가 명세에 따라 맡습니다.
 
-실행 코드는 C++ 표준 라이브러리와 POSIX API만 사용합니다. 개발 환경은 Linux 또는 WSL2이며, 테스트(GoogleTest)는 ASan과 UBSan을 켠 상태로 실행합니다.
+실행 코드는 C++ 표준 라이브러리와 POSIX API만 사용합니다. 테스트에는 GoogleTest를 씁니다.
