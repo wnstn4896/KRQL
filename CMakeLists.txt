@@ -28,6 +28,17 @@ add_library(krql_parser STATIC
 target_include_directories(krql_parser PUBLIC src)
 target_link_libraries(krql_parser PRIVATE krql_warnings)
 
+add_library(krql_storage STATIC
+  src/storage/buffer_pool.cpp
+  src/storage/crc32c.cpp
+  src/storage/file.cpp
+  src/storage/page.cpp
+  src/storage/page_file.cpp
+  src/storage/slotted_page.cpp
+  src/storage/storage_error.cpp)
+target_include_directories(krql_storage PUBLIC src)
+target_link_libraries(krql_storage PRIVATE krql_warnings)
+
 add_executable(krql-parse src/parser/krql_parse.cpp)
 target_link_libraries(krql-parse PRIVATE krql_parser krql_warnings)
 
