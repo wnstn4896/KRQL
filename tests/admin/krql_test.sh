@@ -151,6 +151,13 @@ run "$dir/log" < "$dir/rows.krql"
 check "로그를 쓸 수 없어도 실행" 0 '번호
 (0행)' 'krql: 로그를 쓰지 못했습니다'
 
+OneDrive="$dir" run "$dir/db" < "$dir/select.krql"
+check "OneDrive 안의 데이터" 0 '학번 | 이름
+1 | 김하늘
+(1행)' '경고: 데이터 폴더가 OneDrive 안에 있습니다'
+grep -q ' 경고 데이터 폴더가 OneDrive 안에' "$dir/db/krql.log" ||
+    { echo "실패: OneDrive 경고가 로그에 없음"; failed=1; }
+
 # krql-check. 어떤 경우에도 폴더의 내용이 바뀌지 않는다.
 run_check() {
     before=$(cd "$dir/$1" && ls -A && cat ./* 2> /dev/null | cksum)
@@ -239,6 +246,19 @@ if command -v script > /dev/null; then
         echo "실패: 터미널 입력 (종료 코드 $code)"; cat "$dir/tty"
         failed=1
     fi
+
+    # 데이터베이스가 없으면 만들지 묻는다.
+    tty() { printf "$1" | script -qec "'$bin' '$dir/$2'" /dev/null > "$dir/tty" 2>&1; code=$?; }
+    tty '아니오\n' first
+    [ $code = 2 ] && grep -q '만들까요? (예/아니오)' "$dir/tty" && grep -q 'S006 ' "$dir/tty" &&
+        [ ! -e "$dir/first" ] || { echo "실패: 만들지 않음"; cat "$dir/tty"; failed=1; }
+    tty '예\n테이블 [표]를 생성 ([번호] 정수);\n\004' first
+    [ $code = 0 ] && grep -q '데이터베이스 생성: ' "$dir/tty" && grep -q '> 테이블 \[표\] 생성' "$dir/tty" ||
+        { echo "실패: 만들고 열기"; cat "$dir/tty"; failed=1; }
+    rm "$dir/first/krql.db"
+    tty '예\n' first
+    [ $code = 2 ] && ! grep -q '만들까요' "$dir/tty" && [ ! -e "$dir/first/krql.db" ] ||
+        { echo "실패: 데이터 파일만 없을 때 물음"; cat "$dir/tty"; failed=1; }
 fi
 
 exit $failed

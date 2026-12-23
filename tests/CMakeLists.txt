@@ -75,6 +75,7 @@ add_executable(krql_admin_tests
   admin/check_test.cpp
   admin/log_test.cpp
   admin/shell_test.cpp
+  admin/startup_test.cpp
   admin/status_test.cpp)
 krql_program(krql_admin_tests)
 target_include_directories(krql_admin_tests PRIVATE .)
@@ -86,3 +87,16 @@ gtest_discover_tests(krql_admin_tests)
 add_test(NAME Krql.CommandLine
   COMMAND ${KRQL_SH} ${CMAKE_CURRENT_SOURCE_DIR}/admin/krql_test.sh
           $<TARGET_FILE:krql> $<TARGET_FILE:krql-wal> $<TARGET_FILE:krql-check>)
+
+# 실제 콘솔에서 입력과 화면을 확인한다. Linux에서는 krql_test.sh가 script로 한다.
+if(WIN32)
+  add_executable(krql_console_tests windows/console_test.cpp)
+  target_include_directories(krql_console_tests PRIVATE .)
+  krql_program(krql_console_tests)
+  target_link_libraries(krql_console_tests PRIVATE krql_storage krql_warnings GTest::gtest_main)
+  target_compile_definitions(krql_console_tests PRIVATE
+    KRQL_PROGRAM="$<TARGET_FILE:krql>"
+    KRQL_PAGE_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/page_examples.txt")
+  add_dependencies(krql_console_tests krql)
+  gtest_discover_tests(krql_console_tests)
+endif()

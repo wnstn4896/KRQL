@@ -49,7 +49,7 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-Windows에서는 MinGW-w64 GCC(UCRT), CMake, Ninja가 필요하고 프리셋 이름 앞에 `windows-`를 붙입니다. Windows 10 1903 이상의 64비트와 로컬 NTFS 디스크를 지원합니다. 콘솔에 한글을 직접 입력하는 기능은 아직 준비 중이라, 지금은 UTF-8 파일을 입력으로 넘겨야 합니다.
+Windows에서는 MinGW-w64 GCC(UCRT), CMake, Ninja가 필요하고 프리셋 이름 앞에 `windows-`를 붙입니다. Windows 10 1903 이상의 64비트와 로컬 NTFS 디스크를 지원합니다.
 
 ```bash
 cmake --preset windows-release
@@ -58,14 +58,14 @@ cmake --build --preset windows-release
 
 실행 파일은 `build/windows-release/krql.exe`에 생깁니다. 데이터 폴더의 형식은 두 운영체제에서 같습니다. 단, 같은 폴더를 Windows와 WSL에서 동시에 열면 안 됩니다.
 
-데이터베이스를 만들고 엽니다. 폴더를 생략하면 `data`를 씁니다.
+데이터베이스를 만들고 엽니다. 폴더를 생략하면 `data`를 씁니다. 터미널에서 바로 열면 데이터베이스가 없을 때 만들지 물어봅니다.
 
 ```bash
 build/release/krql --create
 build/release/krql
 ```
 
-문장은 `;`를 입력하면 실행됩니다. `Ctrl+D`로 끝냅니다.
+문장은 `;`를 입력하면 실행됩니다. `Ctrl+D`로 끝냅니다. Windows에서는 `Ctrl+Z`를 누르고 Enter를 누릅니다.
 
 ```
 krql> 테이블 [학생]을 생성 ([학번] 정수 기본키, [이름] 문자열(20));
