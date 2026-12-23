@@ -29,6 +29,7 @@ const char* reason_name(CheckpointReason reason) {
         case CheckpointReason::Limit: return "한도 초과";
         case CheckpointReason::Close: return "종료";
         case CheckpointReason::Recovery: return "복구";
+        case CheckpointReason::Check: return "점검";
     }
     return "";
 }

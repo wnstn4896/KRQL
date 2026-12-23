@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "storage/file.h"
+#include "storage/file_view.h"
 #include "storage/page.h"
 
 namespace krql {
@@ -40,6 +41,9 @@ public:
 
     // 실패하면 저장소를 멈춘다. 이후의 모든 요청은 S006이 된다.
     void sync();
+
+    // 같은 파일을 읽기만 한다. PageFile보다 오래 쓰면 안 된다.
+    std::unique_ptr<File> read_only_file() { return std::make_unique<ReadOnlyFile>(*file_); }
 
     // 멈춘 상태면 S006을 던진다.
     void check_running() const;

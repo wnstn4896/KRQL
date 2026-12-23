@@ -121,6 +121,9 @@ public:
     void check_file() { file_.check_file(); }
     std::uint64_t read_database_id() { return file_.read_database_id(); }
 
+    // 버퍼 풀을 거치지 않고 데이터 파일을 읽는다. 지표에도 들어가지 않는다.
+    std::unique_ptr<File> read_only_file() { return file_.read_only_file(); }
+
     std::uint32_t page_count() const { return page_count_; }
     StorageMetrics metrics() const;
 

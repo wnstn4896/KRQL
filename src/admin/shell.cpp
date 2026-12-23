@@ -52,11 +52,15 @@ void print_result(std::ostream& out, const ExecuteResult& result) {
 // 문장 하나를 실행하고 결과나 오류를 출력한다. text는 원문, number는 오류에 적을 문장 순서다.
 int run_statement(Session& session, const Statement& statement, std::string_view text,
                   std::size_t number, std::ostream& out, std::ostream& err) {
+    int code = kExitOk;
     try {
         print_result(out, session.execute(statement, text));
     } catch (const ExecuteError& error) {
+        if (const auto* found = dynamic_cast<const ProblemsFound*>(&error)) {
+            out << found->report() << '\n' << std::flush;
+        }
         err << format_error(error, number) << '\n';
-        return kExitStatementError;
+        code = kExitStatementError;
     } catch (const StorageError& error) {
         err << error.what() << '\n';
         return error.code() == StorageErrorCode::S008 ? kExitStatementError : kExitFailure;
@@ -66,7 +70,7 @@ int run_statement(Session& session, const Statement& statement, std::string_view
         err << "krql: 결과를 출력하지 못했습니다\n";
         return kExitFailure;
     }
-    return kExitOk;
+    return code;
 }
 
 struct ParsedInput {

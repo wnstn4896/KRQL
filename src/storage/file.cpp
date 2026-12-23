@@ -77,9 +77,9 @@ Descriptor open_or_throw(const std::filesystem::path& path, int flags, const std
     }
 }
 
-void lock_or_throw(const Descriptor& fd, const std::filesystem::path& path) {
+void lock_or_throw(const Descriptor& fd, const std::filesystem::path& path, bool read_only) {
     struct flock lock {};
-    lock.l_type = F_WRLCK;
+    lock.l_type = static_cast<short>(read_only ? F_RDLCK : F_WRLCK);
     lock.l_whence = SEEK_SET;  // l_start와 l_len이 0이면 파일 전체다.
     if (::fcntl(fd.get(), F_SETLK, &lock) == 0) {
         return;
@@ -93,10 +93,10 @@ void lock_or_throw(const Descriptor& fd, const std::filesystem::path& path) {
 
 }  // namespace
 
-std::unique_ptr<File> open_data_file(const std::filesystem::path& directory) {
+std::unique_ptr<File> open_data_file(const std::filesystem::path& directory, bool read_only) {
     const auto path = directory / kDataFileName;
-    Descriptor fd = open_or_throw(path, O_RDWR, "열지 못했습니다");
-    lock_or_throw(fd, path);
+    Descriptor fd = open_or_throw(path, read_only ? O_RDONLY : O_RDWR, "열지 못했습니다");
+    lock_or_throw(fd, path, read_only);
     return std::make_unique<PosixFile>(std::move(fd));
 }
 
@@ -110,7 +110,7 @@ std::unique_ptr<File> create_data_file(const std::filesystem::path& directory) {
     }
     const auto path = directory / kDataFileName;
     Descriptor fd = open_or_throw(path, O_RDWR | O_CREAT | O_EXCL, "만들지 못했습니다");
-    lock_or_throw(fd, path);
+    lock_or_throw(fd, path, false);
     return std::make_unique<PosixFile>(std::move(fd));
 }
 

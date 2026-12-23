@@ -1,5 +1,6 @@
 #include "executor/row_codec.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 
@@ -81,6 +82,12 @@ Row decode_row(std::span<const std::uint8_t> bytes, const std::vector<ColumnDefi
     }
     in.finish();
     return row;
+}
+
+std::size_t count_characters(const std::string& text) {
+    return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](char c) {
+        return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U;
+    }));
 }
 
 }  // namespace krql

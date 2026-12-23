@@ -25,6 +25,7 @@ add_test(NAME KrqlParse.CommandLine
 add_executable(krql_storage_tests
   storage/btree_test.cpp
   storage/buffer_pool_test.cpp
+  storage/file_view_test.cpp
   storage/page_file_test.cpp
   storage/page_test.cpp
   storage/slotted_page_test.cpp
@@ -65,6 +66,7 @@ target_compile_definitions(krql_executor_tests PRIVATE
 gtest_discover_tests(krql_executor_tests)
 
 add_executable(krql_admin_tests
+  admin/check_test.cpp
   admin/log_test.cpp
   admin/shell_test.cpp
   admin/status_test.cpp)
@@ -75,4 +77,5 @@ target_compile_definitions(krql_admin_tests PRIVATE
 gtest_discover_tests(krql_admin_tests)
 
 add_test(NAME Krql.CommandLine
-  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/admin/krql_test.sh $<TARGET_FILE:krql> $<TARGET_FILE:krql-wal>)
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/admin/krql_test.sh
+          $<TARGET_FILE:krql> $<TARGET_FILE:krql-wal> $<TARGET_FILE:krql-check>)

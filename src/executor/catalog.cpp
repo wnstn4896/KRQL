@@ -90,6 +90,36 @@ std::vector<std::uint8_t> encode_index(const IndexInfo& index) {
     return out.bytes();
 }
 
+std::variant<TableInfo, IndexInfo> decode_definition(RowId location,
+                                                     std::span<const std::uint8_t> bytes) {
+    Decoder in(bytes, page_name(location.page));
+    const std::uint8_t kind = in.u8();
+    if (kind == kTableRecord) {
+        TableInfo table;
+        table.location = location;
+        table.name = in.string();
+        table.directory = in.u32();
+        const std::size_t count = in.u16();
+        for (std::size_t i = 0; i < count; ++i) {
+            table.columns.push_back(decode_column(in));
+        }
+        in.finish();
+        return table;
+    }
+    if (kind == kIndexRecord) {
+        IndexInfo index;
+        index.location = location;
+        index.name = in.string();
+        index.table = in.string();
+        index.column = in.u16();
+        index.root = in.u32();
+        index.primary = decode_flag(in);
+        in.finish();
+        return index;
+    }
+    in.fail("알 수 없는 종류의 카탈로그 정의입니다");
+}
+
 std::string primary_index_name(const std::string& table) {
     return table + ".기본키";
 }
@@ -108,37 +138,19 @@ Catalog::Catalog(BufferPool& pool) : rows_(pool, catalog_root(pool)) {
 }
 
 void Catalog::load(RowId location, std::span<const std::uint8_t> bytes) {
-    Decoder in(bytes, page_name(location.page));
-    const std::uint8_t kind = in.u8();
+    auto definition = decode_definition(location, bytes);
     bool added = false;
-    if (kind == kTableRecord) {
-        TableInfo table;
-        table.location = location;
-        table.name = in.string();
-        table.directory = in.u32();
-        const std::size_t count = in.u16();
-        for (std::size_t i = 0; i < count; ++i) {
-            table.columns.push_back(decode_column(in));
-        }
-        in.finish();
-        const std::string name = table.name;
-        added = tables_.emplace(name, std::move(table)).second;
-    } else if (kind == kIndexRecord) {
-        IndexInfo index;
-        index.location = location;
-        index.name = in.string();
-        index.table = in.string();
-        index.column = in.u16();
-        index.root = in.u32();
-        index.primary = decode_flag(in);
-        in.finish();
+    if (auto* table = std::get_if<TableInfo>(&definition)) {
+        const std::string name = table->name;
+        added = tables_.emplace(name, std::move(*table)).second;
+    } else {
+        auto& index = std::get<IndexInfo>(definition);
         const std::string name = index.name;
         added = indexes_.emplace(name, std::move(index)).second;
-    } else {
-        in.fail("알 수 없는 종류의 카탈로그 정의입니다");
     }
     if (!added) {
-        in.fail("카탈로그에 같은 이름의 정의가 두 개 있습니다");
+        throw StorageError(StorageErrorCode::S010, page_name(location.page),
+                           "카탈로그에 같은 이름의 정의가 두 개 있습니다");
     }
 }
 
