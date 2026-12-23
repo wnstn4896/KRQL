@@ -12,6 +12,14 @@
 namespace krql {
 namespace {
 
+// 바탕이 될 페이지가 깨졌고 WAL에도 없다.
+[[noreturn]] void throw_unrecoverable(PageId page) {
+    throw StorageError(StorageErrorCode::S003, page_name(page),
+                       "깨진 페이지인데 WAL에 되살릴 내용이 없습니다");
+}
+
+}  // namespace
+
 std::uint64_t new_database_id() {
     std::random_device random;
     std::uint64_t id = 0;
@@ -20,14 +28,6 @@ std::uint64_t new_database_id() {
     }
     return id;
 }
-
-// 바탕이 될 페이지가 깨졌고 WAL에도 없다.
-[[noreturn]] void throw_unrecoverable(PageId page) {
-    throw StorageError(StorageErrorCode::S003, page_name(page),
-                       "깨진 페이지인데 WAL에 되살릴 내용이 없습니다");
-}
-
-}  // namespace
 
 std::string describe(const RecoveryReport& report) {
     std::string text = "복구: 레코드 " + std::to_string(report.records) + "개 중 " +

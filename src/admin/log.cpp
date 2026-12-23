@@ -30,6 +30,7 @@ const char* reason_name(CheckpointReason reason) {
         case CheckpointReason::Close: return "종료";
         case CheckpointReason::Recovery: return "복구";
         case CheckpointReason::Check: return "점검";
+        case CheckpointReason::Backup: return "백업";
     }
     return "";
 }

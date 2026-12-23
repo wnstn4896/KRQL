@@ -66,6 +66,7 @@ target_compile_definitions(krql_executor_tests PRIVATE
 gtest_discover_tests(krql_executor_tests)
 
 add_executable(krql_admin_tests
+  admin/backup_test.cpp
   admin/check_test.cpp
   admin/log_test.cpp
   admin/shell_test.cpp
