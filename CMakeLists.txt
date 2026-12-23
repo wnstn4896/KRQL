@@ -20,9 +20,16 @@ endif()
 add_library(krql_warnings INTERFACE)
 target_compile_options(krql_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
 
-add_library(krql_parser STATIC src/parser/lexer.cpp)
+add_library(krql_parser STATIC
+  src/parser/ast_json.cpp
+  src/parser/error.cpp
+  src/parser/lexer.cpp
+  src/parser/parser.cpp)
 target_include_directories(krql_parser PUBLIC src)
 target_link_libraries(krql_parser PRIVATE krql_warnings)
+
+add_executable(krql-parse src/parser/krql_parse.cpp)
+target_link_libraries(krql-parse PRIVATE krql_parser krql_warnings)
 
 if(KRQL_BUILD_TESTS)
   enable_testing()
