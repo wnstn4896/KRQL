@@ -9,9 +9,26 @@ set(INSTALL_GTEST OFF)
 FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
-add_executable(krql_tests parser/lexer_test.cpp)
+add_executable(krql_tests
+  parser/lexer_test.cpp
+  parser/parser_test.cpp)
+target_include_directories(krql_tests PRIVATE .)
 target_link_libraries(krql_tests PRIVATE krql_parser krql_warnings GTest::gtest_main)
-# 명세의 예시 문장을 테스트가 직접 읽는다.
+# 예시 문장을 테스트가 직접 읽는다.
 target_compile_definitions(krql_tests PRIVATE
-  KRQL_PARSER_SPEC="${PROJECT_SOURCE_DIR}/docs/01_parser_spec.md")
+  KRQL_PARSER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/parser_examples.txt")
 gtest_discover_tests(krql_tests)
+
+add_test(NAME KrqlParse.CommandLine
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/parser/krql_parse_test.sh $<TARGET_FILE:krql-parse>)
+
+add_executable(krql_storage_tests
+  storage/buffer_pool_test.cpp
+  storage/page_file_test.cpp
+  storage/page_test.cpp
+  storage/slotted_page_test.cpp)
+target_include_directories(krql_storage_tests PRIVATE .)
+target_link_libraries(krql_storage_tests PRIVATE krql_storage krql_warnings GTest::gtest_main)
+target_compile_definitions(krql_storage_tests PRIVATE
+  KRQL_PAGE_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/page_examples.txt")
+gtest_discover_tests(krql_storage_tests)

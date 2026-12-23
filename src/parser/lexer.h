@@ -14,7 +14,6 @@ namespace krql {
 using LexResult = std::variant<Token, SyntaxError>;
 
 // KRQL 텍스트를 앞에서부터 한 토큰씩 읽는다.
-// 규칙은 docs/01_parser_spec.md 3장과 docs/decisions.md를 따른다.
 class Lexer {
 public:
     // 입력을 복사해 가지므로 호출한 쪽의 문자열이 먼저 사라져도 안전하다.
