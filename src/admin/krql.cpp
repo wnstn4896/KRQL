@@ -20,6 +20,7 @@
 #include "admin/log.h"
 #include "admin/session.h"
 #include "admin/shell.h"
+#include "admin/startup.h"
 #include "admin/terminal.h"
 #include "executor/catalog.h"
 #include "executor/executor.h"
@@ -102,7 +103,7 @@ int create(const Options& options) {
 
 int run_input(krql::Session& session) {
     if (krql::input_is_terminal()) {
-        return krql::run_interactive(session, std::cin, std::cout, std::cerr);
+        return krql::run_interactive(session, krql::terminal_input(), std::cout, std::cerr);
     }
     std::string source{std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};
     if (std::cin.bad()) {
@@ -120,6 +121,15 @@ int run_session(const Options& options, krql::Log* log) {
     if (log != nullptr) {
         krql::log_engine(*log, *engine);
     }
+    if (krql::is_inside_onedrive(options.directory)) {
+        const std::string warning =
+            "데이터 폴더가 OneDrive 안에 있습니다. 동기화가 데이터를 손상할 수 있으니 다른 폴더를 "
+            "쓰세요";
+        std::cerr << "경고: " << warning << std::endl;
+        if (log != nullptr) {
+            log->write(krql::LogLevel::Warning, warning);
+        }
+    }
     krql::Executor executor(*engine);
     krql::Session session(*engine, executor, log, options.slow_time);
     const int code = run_input(session);
@@ -130,6 +140,10 @@ int run_session(const Options& options, krql::Log* log) {
 }
 
 int run(const Options& options) {
+    if (krql::input_is_terminal() && krql::has_no_database(options.directory) &&
+        krql::ask_to_create(options.directory, krql::terminal_input(), std::cout)) {
+        create(options);
+    }
     // 데이터베이스가 없는 폴더에 로그만 남기지 않는다.
     std::optional<krql::Log> log;
     std::error_code ignored;
@@ -156,10 +170,8 @@ int run(const Options& options) {
     }
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-    const auto options = parse_options({argv + 1, argv + argc});
+int run_program(const std::vector<std::string>& arguments) {
+    const auto options = parse_options(arguments);
     if (!options) {
         std::cerr << "사용법: krql --create [데이터 폴더]\n"
                      "        krql [--buffer-pages 페이지수] [--wal-limit MB] [--slow-ms 밀리초]\n"
@@ -174,4 +186,14 @@ int main(int argc, char** argv) {
         std::cerr << error.what() << '\n';
         return krql::kExitFailure;
     }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const int code = run_program({argv + 1, argv + argc});
+    if (code != krql::kExitOk) {
+        krql::wait_before_window_closes();
+    }
+    return code;
 }

@@ -44,7 +44,7 @@ function(krql_program target)
     configure_file(${PROJECT_SOURCE_DIR}/src/windows/program.rc.in ${rc} @ONLY)
     set_property(SOURCE ${rc} PROPERTY OBJECT_DEPENDS
       "${PROJECT_SOURCE_DIR}/installer/krql.ico;${PROJECT_SOURCE_DIR}/src/windows/krql.manifest")
-    target_sources(${target} PRIVATE ${rc} ${PROJECT_SOURCE_DIR}/src/windows/binary_stdio.cpp)
+    target_sources(${target} PRIVATE ${rc} ${PROJECT_SOURCE_DIR}/src/windows/standard_streams.cpp)
   endif()
 endfunction()
 
@@ -100,6 +100,7 @@ add_library(krql_admin STATIC
   src/admin/offline_check.cpp
   src/admin/session.cpp
   src/admin/shell.cpp
+  src/admin/startup.cpp
   src/admin/status.cpp
   src/admin/terminal_${platform}.cpp)
 target_link_libraries(krql_admin PUBLIC krql_executor PRIVATE krql_warnings)
