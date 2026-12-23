@@ -25,13 +25,6 @@ std::string quoted(const std::string& name) {
     return "[" + name + "]";
 }
 
-// UTF-8에서 글자의 첫 바이트만 센다. 파서가 올바른 UTF-8만 넘겨준다.
-std::size_t count_characters(const std::string& text) {
-    return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](char c) {
-        return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U;
-    }));
-}
-
 // 이름의 받침에 맞춰 `이`나 `가`를 고른다. 한글로 끝나지 않으면 둘 다 적는다.
 std::string subject_particle(const std::string& name) {
     if (name.size() < 3) {

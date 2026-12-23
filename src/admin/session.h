@@ -1,15 +1,29 @@
 #pragma once
 
 #include <chrono>
+#include <string>
 #include <string_view>
 
+#include "admin/check.h"
 #include "admin/log.h"
 #include "admin/status.h"
+#include "executor/execute_error.h"
 #include "executor/executor.h"
 #include "parser/ast.h"
 #include "recovery/storage_engine.h"
 
 namespace krql {
+
+// 점검에서 문제를 찾았다(E018). 오류와 함께 점검 결과도 보여 줘야 한다.
+class ProblemsFound : public ExecuteError {
+public:
+    explicit ProblemsFound(const CheckReport& report);
+
+    const std::string& report() const { return report_; }
+
+private:
+    std::string report_;
+};
 
 // 연 데이터베이스 하나에 문장을 실행한다. 운용 문장은 직접 처리하고 나머지는 Executor에 넘긴다.
 // 받은 객체들보다 오래 쓰면 안 된다.
@@ -39,6 +53,7 @@ public:
 
 private:
     ExecuteResult dispatch(const Statement& statement);
+    std::string check();
 
     StorageEngine* engine_;
     Executor* executor_;

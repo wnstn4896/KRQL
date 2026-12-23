@@ -32,7 +32,11 @@ public:
 //
 // 주의: fcntl 잠금은 프로세스 단위다. 같은 프로세스가 이 파일을 따로 열었다가 닫으면
 // 잠금이 풀리므로, 데이터 파일은 반드시 이 객체로만 다룬다.
-std::unique_ptr<File> open_data_file(const std::filesystem::path& directory);
+//
+// read_only면 읽기 잠금을 건다. 여러 프로세스가 함께 읽을 수 있지만 쓰는 프로세스와는 함께
+// 열 수 없다.
+std::unique_ptr<File> open_data_file(const std::filesystem::path& directory,
+                                     bool read_only = false);
 
 // 데이터 폴더가 없으면 만들고, 빈 krql.db를 새로 만든다. 이미 있으면 S006을 던진다.
 std::unique_ptr<File> create_data_file(const std::filesystem::path& directory);

@@ -19,6 +19,7 @@ enum class CheckpointReason {
     Limit,  // WAL이 한도를 넘음
     Close,
     Recovery,
+    Check,
 };
 
 struct CheckpointReport {

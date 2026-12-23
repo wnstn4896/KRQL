@@ -58,6 +58,12 @@ void log_error(Log* log, const StorageError& error) {
 
 }  // namespace
 
+ProblemsFound::ProblemsFound(const CheckReport& report)
+    : ExecuteError(ExecuteErrorCode::E018, "점검에서 문제 " +
+                                               std::to_string(report.problem_count) +
+                                               "개를 찾았습니다"),
+      report_(describe(report)) {}
+
 ExecuteResult Session::execute(const Statement& statement, std::string_view text) {
     try {
         const SlowStatementTimer timer(log_, engine_->pool(), slow_time_, text);
@@ -85,7 +91,29 @@ ExecuteResult Session::dispatch(const Statement& statement) {
     if (std::holds_alternative<Status>(statement)) {
         return describe(status());
     }
+    if (std::holds_alternative<Check>(statement)) {
+        return check();
+    }
     return executor_->execute(statement);
+}
+
+std::string Session::check() {
+    if (in_transaction()) {
+        throw ExecuteError(ExecuteErrorCode::E017, "트랜잭션 중에는 점검할 수 없습니다");
+    }
+    engine_->checkpoint(CheckpointReason::Check);
+    const auto file = engine_->pool().read_only_file();
+    const CheckReport report = check_database(*file, engine_->wal().end_lsn());
+    if (log_ != nullptr) {
+        log_->write(report.ok() ? LogLevel::Info : LogLevel::Error,
+                    "점검: " + summarize(report) + ", " +
+                        (report.ok() ? "문제 없음"
+                                     : "문제 " + std::to_string(report.problem_count) + "개"));
+    }
+    if (!report.ok()) {
+        throw ProblemsFound(report);
+    }
+    return describe(report);
 }
 
 StatusReport Session::status() const {

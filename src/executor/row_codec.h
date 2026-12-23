@@ -53,6 +53,9 @@ private:
     std::string target_;
 };
 
+// UTF-8에서 글자의 첫 바이트만 센다. 파서가 올바른 UTF-8만 넘겨준다.
+std::size_t count_characters(const std::string& text);
+
 // 값의 자료형과 개수는 부르는 쪽이 이미 확인했어야 한다.
 std::vector<std::uint8_t> encode_row(const Row& row);
 

@@ -34,6 +34,7 @@ add_library(krql_storage STATIC
   src/storage/crc32c.cpp
   src/storage/directory_page.cpp
   src/storage/file.cpp
+  src/storage/file_view.cpp
   src/storage/node_page.cpp
   src/storage/page.cpp
   src/storage/page_file.cpp
@@ -59,8 +60,10 @@ add_library(krql_executor STATIC
 target_link_libraries(krql_executor PUBLIC krql_parser krql_recovery PRIVATE krql_warnings)
 
 add_library(krql_admin STATIC
+  src/admin/check.cpp
   src/admin/format.cpp
   src/admin/log.cpp
+  src/admin/offline_check.cpp
   src/admin/session.cpp
   src/admin/shell.cpp
   src/admin/status.cpp)
@@ -68,6 +71,9 @@ target_link_libraries(krql_admin PUBLIC krql_executor PRIVATE krql_warnings)
 
 add_executable(krql src/admin/krql.cpp)
 target_link_libraries(krql PRIVATE krql_admin krql_warnings)
+
+add_executable(krql-check src/admin/krql_check.cpp)
+target_link_libraries(krql-check PRIVATE krql_admin krql_warnings)
 
 add_executable(krql-wal src/recovery/krql_wal.cpp)
 target_link_libraries(krql-wal PRIVATE krql_recovery krql_warnings)

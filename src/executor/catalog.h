@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "parser/ast.h"
@@ -38,6 +39,10 @@ struct IndexInfo {
 // 정의 한 개의 저장 형식. location은 저장하지 않는다.
 std::vector<std::uint8_t> encode_table(const TableInfo& table);
 std::vector<std::uint8_t> encode_index(const IndexInfo& index);
+
+// 저장된 정의 한 개를 읽는다. 내용이 잘못되면 S010을 던진다.
+std::variant<TableInfo, IndexInfo> decode_definition(RowId location,
+                                                     std::span<const std::uint8_t> bytes);
 
 // 기본키 인덱스에 자동으로 붙이는 이름
 std::string primary_index_name(const std::string& table);

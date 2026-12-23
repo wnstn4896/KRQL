@@ -1,8 +1,9 @@
 #!/bin/sh
-# krql의 인자, 출력, 종료 코드를 확인한다. 사용법: krql_test.sh <krql> <krql-wal>
+# krql의 인자, 출력, 종료 코드를 확인한다. 사용법: krql_test.sh <krql> <krql-wal> <krql-check>
 set -u
 bin=$1
 wal_bin=$2
+check_bin=$3
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
 failed=0
@@ -147,6 +148,58 @@ echo '[표]에서 모든 행을 조회;' > "$dir/rows.krql"
 run "$dir/log" < "$dir/rows.krql"
 check "로그를 쓸 수 없어도 실행" 0 '번호
 (0행)' 'krql: 로그를 쓰지 못했습니다'
+
+# krql-check. 어떤 경우에도 폴더의 내용이 바뀌지 않는다.
+run_check() {
+    before=$(cd "$dir/$1" && ls -A && cat ./* 2> /dev/null | cksum)
+    "$check_bin" "$dir/$1" > "$dir/out" 2> "$dir/err"; code=$?
+    [ "$before" = "$(cd "$dir/$1" && ls -A && cat ./* 2> /dev/null | cksum)" ] ||
+        { echo "실패: krql-check가 폴더를 바꿈: $1"; failed=1; }
+    sed -E 's/[0-9.]+ms/Nms/; s/[0-9]+페이지/N페이지/; s/ \(저장된 값.*//' "$dir/out" > "$dir/out2"
+    mv "$dir/out2" "$dir/out"
+}
+run_check db
+check "krql-check: 정상" 0 '점검: N페이지, 테이블 1개, 인덱스 1개, 행 1개 (Nms)
+문제 없음' ''
+rm "$dir/broken/krql.log"
+run_check broken
+check "krql-check: 깨진 카탈로그" 1 '점검: N페이지, 테이블 0개, 인덱스 0개, 행 0개 (Nms)
+페이지 1: 체크섬이 맞지 않습니다
+페이지의 소속은 검사하지 못했습니다
+문제 1개' ''
+rm "$dir/broken/krql.wal"
+run_check broken
+check "krql-check: WAL이 없음" 1 'WAL을 반영하지 않은 결과입니다
+점검: N페이지, 테이블 0개, 인덱스 0개, 행 0개 (Nms)
+WAL: krql.wal이 없습니다
+페이지 1: 체크섬이 맞지 않습니다
+페이지의 소속은 검사하지 못했습니다
+문제 2개' ''
+run_check empty
+check "krql-check: 빈 폴더" 2 '' 'S006 '
+echo '글' > "$dir/empty/krql.db"
+run_check empty
+check "krql-check: 다른 파일" 2 '' 'S001 '
+for arguments in '--unknown' 'a b'; do
+    # shellcheck disable=SC2086
+    "$check_bin" $arguments > "$dir/out" 2> "$dir/err"; code=$?
+    check "krql-check: 잘못된 사용법: $arguments" 2 '' '사용법: '
+done
+mkfifo "$dir/pipe"
+"$bin" "$dir/db" < "$dir/pipe" > /dev/null 2>&1 &
+krql_pid=$!
+exec 9> "$dir/pipe"
+tries=0
+until "$check_bin" "$dir/db" > "$dir/out" 2> "$dir/err"; code=$?; [ $code = 2 ] || [ $tries = 100 ]; do
+    tries=$((tries + 1)); sleep 0.05
+done
+check "krql-check: 쓰는 중" 2 '' 'S009 '
+exec 9>&-
+wait $krql_pid
+
+echo '점검; [학생]에서 모든 행을 조회;' > "$dir/check.krql"
+run "$dir/db" < "$dir/check.krql"
+[ $code = 0 ] && grep -q '^문제 없음$' "$dir/out" || { echo "실패: 점검 문장"; failed=1; }
 
 if [ -w /dev/full ]; then
     "$bin" "$dir/db" < "$dir/select.krql" > /dev/full 2> "$dir/err"; code=$?

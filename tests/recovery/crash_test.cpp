@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <random>
 
+#include "admin/check.h"
+#include "admin/offline_check.h"
 #include "executor/executor_test_util.h"
 
 namespace krql {
@@ -102,6 +104,15 @@ void check_recovered(Database& db, const Expected& expected, std::size_t done) {
     ASSERT_NO_FATAL_FAILURE(db.check_consistency());
 }
 
+// 열지 않고 검사해도 문제가 없고, 디스크의 내용이 바뀌지 않아야 한다.
+void check_before_open(SimDisk& disk) {
+    const auto data = disk.content(SimDisk::kData);
+    const auto wal = disk.content(SimDisk::kWal);
+    const OfflineCheck result = check_offline(*disk.open_data(), disk.wal_store()->open().get());
+    ASSERT_TRUE(result.ok) << result.text;
+    ASSERT_TRUE(disk.content(SimDisk::kData) == data && disk.content(SimDisk::kWal) == wal);
+}
+
 constexpr int kShards = 8;
 class PowerLossTest : public testing::TestWithParam<int> {};
 INSTANTIATE_TEST_SUITE_P(Shard, PowerLossTest, testing::Range(0, kShards));
@@ -117,7 +128,11 @@ TEST_P(PowerLossTest, EveryPointKeepsExactlyCommittedChanges) {
         const std::size_t done = run_until_loss(db, statements, point);
         for (const Survival survival : kSurvivals) {
             Database after(db.disk().after_power_loss(survival, random), kOptions);
+            ASSERT_NO_FATAL_FAILURE(check_before_open(after.disk())) << point;
             ASSERT_NO_THROW(after.open()) << point;
+            const CheckReport report =
+                check_database(*after.disk().open_data(), after.engine().wal().end_lsn());
+            ASSERT_TRUE(report.ok()) << point << "\n" << describe(report);
             ASSERT_NO_FATAL_FAILURE(check_recovered(after, expected, done)) << point;
             recovered += after.engine().recovery() ? 1 : 0;
             // 복구한 뒤에도 계속 쓸 수 있다.
@@ -154,6 +169,7 @@ TEST_P(PowerLossTest, EveryPointDuringRecovery) {
             }
             const Survival again = kSurvivals[random() % 4];
             Database after(broken.disk().after_power_loss(again, random), kOptions);
+            ASSERT_NO_FATAL_FAILURE(check_before_open(after.disk())) << point << ", " << second;
             ASSERT_NO_THROW(after.open()) << point << ", " << second;
             ASSERT_NO_FATAL_FAILURE(check_recovered(after, expected, done))
                 << point << ", " << second;
