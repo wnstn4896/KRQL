@@ -21,11 +21,15 @@ enum class PageType : std::uint8_t {
     Header = 1,
     Free = 2,
     Slotted = 3,
+    Directory = 4,  // 테이블이 쓰는 페이지의 목록
+    Leaf = 5,       // B+Tree의 리프 노드
+    Internal = 6,   // B+Tree의 내부 노드
 };
 
 // 정수를 리틀 엔디언으로 읽고 쓴다. 위치가 페이지를 벗어나면 std::out_of_range가 난다.
 std::uint16_t load_u16(const Page& page, std::size_t offset);
 std::uint32_t load_u32(const Page& page, std::size_t offset);
+std::uint64_t load_u64(const Page& page, std::size_t offset);
 void store_u16(Page& page, std::size_t offset, std::uint16_t value);
 void store_u32(Page& page, std::size_t offset, std::uint32_t value);
 
@@ -33,6 +37,11 @@ void store_u32(Page& page, std::size_t offset, std::uint32_t value);
 void init_header_page(Page& page);
 void init_free_page(Page& page, PageId id, PageId next_free);
 void init_slotted_page(Page& page, PageId id);
+
+// 페이지를 0으로 지우고 공통 헤더만 쓴다. 위의 함수들과 다른 페이지 종류가 쓴다.
+void init_common_header(Page& page, PageId id, PageType type);
+
+PageId page_id(const Page& page);
 
 PageType page_type(const Page& page);
 
@@ -44,6 +53,8 @@ std::uint32_t header_page_count(const Page& page);
 void set_header_page_count(Page& page, std::uint32_t count);
 PageId header_free_head(const Page& page);
 void set_header_free_head(Page& page, PageId id);
+PageId header_catalog_root(const Page& page);
+void set_header_catalog_root(Page& page, PageId id);
 
 constexpr std::uint32_t kFormatVersion = 1;
 

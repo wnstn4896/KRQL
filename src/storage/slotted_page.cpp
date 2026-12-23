@@ -9,7 +9,6 @@
 namespace krql {
 namespace {
 
-constexpr std::size_t kPageIdOffset = 4;
 constexpr std::size_t kSlotCountOffset = 20;
 constexpr std::size_t kDataStartOffset = 22;
 
@@ -106,7 +105,7 @@ void SlottedPage::init_layout(Page& page) {
 }
 
 std::optional<SlotId> SlottedPage::insert(RowBytes row) {
-    check_row_size(row);
+    check_row_size(row, page_name(page_id(page_)));
     const std::size_t count = slot_count();
     std::size_t slot = 0;
     while (slot < count && !load_slot(page_, slot).empty()) {
@@ -137,7 +136,7 @@ std::optional<SlotId> SlottedPage::insert(RowBytes row) {
 }
 
 bool SlottedPage::update(SlotId slot, RowBytes row) {
-    check_row_size(row);
+    check_row_size(row, page_name(page_id(page_)));
     const Slot old = require_row(slot);
     if (row.size() > old.length && free_bytes() + old.length < row.size()) {
         return false;
@@ -165,9 +164,9 @@ void SlottedPage::erase(SlotId slot) {
     clear(slot);
 }
 
-void SlottedPage::check_row_size(RowBytes row) const {
+void check_row_size(RowBytes row, const std::string& target) {
     if (row.empty() || row.size() > kMaxRowSize) {
-        throw StorageError(StorageErrorCode::S008, page_name(load_u32(page_, kPageIdOffset)),
+        throw StorageError(StorageErrorCode::S008, target,
                            "행은 1~" + std::to_string(kMaxRowSize) + "바이트여야 합니다 (현재 " +
                                std::to_string(row.size()) + ")");
     }

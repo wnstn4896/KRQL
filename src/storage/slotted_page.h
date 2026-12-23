@@ -7,15 +7,18 @@
 #include <string>
 
 #include "storage/page.h"
+#include "storage/row_id.h"
 
 namespace krql {
 
-using SlotId = std::uint16_t;
 using RowBytes = std::span<const std::uint8_t>;
 
 constexpr std::size_t kSlotArrayOffset = 24;
 constexpr std::size_t kSlotSize = 4;
 constexpr std::size_t kMaxRowSize = kPageSize - kSlotArrayOffset - kSlotSize;
+
+// 행이 비었거나 kMaxRowSize보다 길면 S008을 던진다. target은 오류에 적을 대상이다.
+void check_row_size(RowBytes row, const std::string& target);
 
 // 슬롯 페이지를 읽기만 한다. 페이지를 복사하지 않고 가리키므로 페이지보다 오래 쓰면 안 된다.
 class SlottedPageView {
@@ -70,7 +73,6 @@ public:
     static void init_layout(Page& page);
 
 private:
-    void check_row_size(RowBytes row) const;
     Slot require_row(SlotId slot) const;
     void store_slot(std::size_t index, Slot slot);
     void place(SlotId slot, RowBytes row);

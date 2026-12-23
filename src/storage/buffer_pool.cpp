@@ -92,7 +92,7 @@ PageGuard BufferPool::fetch(PageId id) {
     return PageGuard(*this, index);
 }
 
-PageGuard BufferPool::allocate_slotted() {
+PageGuard BufferPool::allocate() {
     PageGuard header = fetch(kHeaderPageId);
     const PageId free_head = header_free_head(header.page());
     if (free_head != kNoPage) {
