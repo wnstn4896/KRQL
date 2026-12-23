@@ -34,3 +34,20 @@ target_link_libraries(krql_storage_tests PRIVATE krql_storage krql_warnings GTes
 target_compile_definitions(krql_storage_tests PRIVATE
   KRQL_PAGE_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/page_examples.txt")
 gtest_discover_tests(krql_storage_tests)
+
+add_executable(krql_executor_tests
+  executor/access_path_test.cpp
+  executor/catalog_test.cpp
+  executor/executor_random_test.cpp
+  executor/executor_test.cpp
+  executor/shell_test.cpp)
+target_include_directories(krql_executor_tests PRIVATE .)
+target_link_libraries(krql_executor_tests PRIVATE krql_executor krql_warnings GTest::gtest_main)
+target_compile_definitions(krql_executor_tests PRIVATE
+  KRQL_PAGE_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/page_examples.txt"
+  KRQL_PARSER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/parser_examples.txt"
+  KRQL_ROW_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/data/row_examples.txt")
+gtest_discover_tests(krql_executor_tests)
+
+add_test(NAME Krql.CommandLine
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/executor/krql_test.sh $<TARGET_FILE:krql>)

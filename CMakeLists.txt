@@ -43,6 +43,18 @@ add_library(krql_storage STATIC
 target_include_directories(krql_storage PUBLIC src)
 target_link_libraries(krql_storage PRIVATE krql_warnings)
 
+add_library(krql_executor STATIC
+  src/executor/access_path.cpp
+  src/executor/catalog.cpp
+  src/executor/execute_error.cpp
+  src/executor/executor.cpp
+  src/executor/row_codec.cpp
+  src/executor/shell.cpp)
+target_link_libraries(krql_executor PUBLIC krql_parser krql_storage PRIVATE krql_warnings)
+
+add_executable(krql src/executor/krql.cpp)
+target_link_libraries(krql PRIVATE krql_executor krql_warnings)
+
 add_executable(krql-parse src/parser/krql_parse.cpp)
 target_link_libraries(krql-parse PRIVATE krql_parser krql_warnings)
 
