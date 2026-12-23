@@ -1,4 +1,4 @@
-#include "executor/shell.h"
+#include "admin/shell.h"
 
 #include <gtest/gtest.h>
 
@@ -18,7 +18,8 @@ struct Output {
 Output batch(Database& db, const std::string& input) {
     std::ostringstream out;
     std::ostringstream err;
-    const int code = run_batch(db.executor(), input, out, err);
+    Session session(db.engine(), db.executor());
+    const int code = run_batch(session, input, out, err);
     return {code, out.str(), err.str()};
 }
 
@@ -26,7 +27,8 @@ Output interactive(Database& db, const std::string& input) {
     std::istringstream in(input);
     std::ostringstream out;
     std::ostringstream err;
-    const int code = run_interactive(db.executor(), in, out, err);
+    Session session(db.engine(), db.executor());
+    const int code = run_interactive(session, in, out, err);
     return {code, out.str(), err.str()};
 }
 

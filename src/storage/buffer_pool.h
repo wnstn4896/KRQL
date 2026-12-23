@@ -53,6 +53,15 @@ struct StorageMetrics {
     std::uint64_t checksum_failures = 0;
 };
 
+// 횟수가 아니라 지금의 상태
+struct BufferPoolState {
+    std::size_t capacity = 0;
+    std::size_t used = 0;   // 메모리에 있는 페이지
+    std::size_t dirty = 0;  // 그중 데이터 파일보다 새로운 페이지
+    std::uint32_t pages = 0;  // 데이터베이스 전체의 페이지
+    std::uint32_t free_pages = 0;
+};
+
 // 페이지를 메모리에 두고 LRU로 교체한다. 페이지 할당과 반환도 맡는다.
 //
 // PageLog가 있으면 페이지를 처음 고치기 직전의 사본을 두었다가, 확정하거나 내보낼 때
@@ -70,7 +79,7 @@ public:
     explicit BufferPool(PageFile file, std::size_t capacity = kDefaultCapacity,
                         PageLog* log = nullptr);
 
-    // 복구를 위해 0번 페이지를 읽지 않고 연다. reload_page_count()를 부르기 전에는
+    // 복구를 위해 0번 페이지를 읽지 않고 연다. reload_header()를 부르기 전에는
     // try_fetch와 fetch_blank만 쓸 수 있다.
     static std::unique_ptr<BufferPool> open_for_recovery(PageFile file, std::size_t capacity,
                                                          PageLog& log);
@@ -96,11 +105,11 @@ public:
     // std::logic_error를 던진다.
     void log_changes();
 
-    // 아직 기록하지 않은 변경을 모두 버린다. 이후 reload_page_count()를 불러야 한다.
+    // 아직 기록하지 않은 변경을 모두 버린다. 이후 reload_header()를 불러야 한다.
     void discard_changes();
 
-    // 페이지 수를 파일 헤더에서 다시 읽고, 그보다 뒤의 페이지는 메모리에서 버린다.
-    void reload_page_count();
+    // 전체와 빈 페이지 수를 파일 헤더에서 다시 읽고, 그보다 뒤의 페이지는 메모리에서 버린다.
+    void reload_header();
 
     // 페이지 수를 확인하지 않고 읽는다. 파일에 없거나 깨졌으면 nullopt
     std::optional<PageGuard> try_fetch(PageId id);
@@ -114,6 +123,9 @@ public:
 
     std::uint32_t page_count() const { return page_count_; }
     StorageMetrics metrics() const;
+
+    // 페이지를 읽지 않으므로 지표를 바꾸지 않는다.
+    BufferPoolState state() const;
 
 private:
     friend class PageGuard;
@@ -149,6 +161,7 @@ private:
     std::list<std::size_t> lru_;            // 내보낼 수 있는 프레임. 앞이 가장 오래됐다.
     std::list<std::size_t> not_evictable_;  // 고정됐거나 페이지가 없는 프레임
     std::uint32_t page_count_ = 0;                   // 파일 헤더 값의 사본
+    std::uint32_t free_count_ = 0;                   // 파일 헤더 값의 사본
     std::uint64_t hits_ = 0;
     std::uint64_t misses_ = 0;
     std::uint64_t evictions_ = 0;

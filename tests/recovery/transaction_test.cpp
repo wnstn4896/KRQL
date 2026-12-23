@@ -2,9 +2,10 @@
 
 #include <sstream>
 
+#include "admin/session.h"
+#include "admin/shell.h"
 #include "executor/execute_error.h"
 #include "executor/executor_test_util.h"
-#include "executor/shell.h"
 
 namespace krql {
 namespace {
@@ -376,14 +377,15 @@ TEST(TransactionShell, UnfinishedTransactionIsCancelledWithNotice) {
     const std::string notice = "확정하지 않은 트랜잭션을 취소했습니다\n";
     Database db;
     create_table(db);
+    Session session(db.engine(), db.executor());
     std::ostringstream out;
     std::ostringstream err;
-    EXPECT_EQ(run_batch(db.executor(), "시작; " + insert(1, "가"), out, err), kExitOk);
+    EXPECT_EQ(run_batch(session, "시작; " + insert(1, "가"), out, err), kExitOk);
     EXPECT_EQ(err.str(), notice);
     EXPECT_EQ(db.rows("[표]에서 모든 행을 조회;").size(), 0U);
 
     err.str("");
-    EXPECT_EQ(run_batch(db.executor(), "시작; " + insert(1, "가") + "시작;", out, err),
+    EXPECT_EQ(run_batch(session, "시작; " + insert(1, "가") + "시작;", out, err),
               kExitStatementError);
     EXPECT_EQ(err.str(), "E015 3번째 문장: 이미 트랜잭션을 시작했습니다\n" + notice);
     EXPECT_FALSE(db.executor().in_transaction());
@@ -392,9 +394,10 @@ TEST(TransactionShell, UnfinishedTransactionIsCancelledWithNotice) {
 TEST(TransactionShell, PromptShowsOpenTransaction) {
     Database db;
     std::istringstream in("시작;\n취소;\n");
+    Session session(db.engine(), db.executor());
     std::ostringstream out;
     std::ostringstream err;
-    EXPECT_EQ(run_interactive(db.executor(), in, out, err), kExitOk);
+    EXPECT_EQ(run_interactive(session, in, out, err), kExitOk);
     EXPECT_EQ(out.str(), "krql> 트랜잭션 시작\nkrql*> 트랜잭션 취소\nkrql> \n");
     EXPECT_EQ(err.str(), "");
 }

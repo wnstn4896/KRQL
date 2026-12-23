@@ -59,6 +59,8 @@ std::uint32_t header_page_count(const Page& page);
 void set_header_page_count(Page& page, std::uint32_t count);
 PageId header_free_head(const Page& page);
 void set_header_free_head(Page& page, PageId id);
+std::uint32_t header_free_count(const Page& page);
+void set_header_free_count(Page& page, std::uint32_t count);
 PageId header_catalog_root(const Page& page);
 void set_header_catalog_root(Page& page, PageId id);
 std::uint64_t header_database_id(const Page& page);

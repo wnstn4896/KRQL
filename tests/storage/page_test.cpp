@@ -86,6 +86,16 @@ TEST(PageVerify, RejectsBrokenStructure) {
     expect_broken(0, header, [](Page& p) { store_u32(p, 36, 0); });           // 페이지 수 0
     expect_broken(0, header, [](Page& p) { store_u32(p, 40, 1); });           // 없는 빈 페이지
     expect_broken(0, header, [](Page& p) { store_u32(p, 44, 99); });          // 없는 카탈로그 페이지
+    expect_broken(0, header, [](Page& p) { store_u32(p, 56, 1); });           // 목록 없이 개수만
+    expect_broken(0, header, [](Page& p) {  // 개수 없이 목록만
+        store_u32(p, 36, 5);
+        store_u32(p, 40, 1);
+    });
+    expect_broken(0, header, [](Page& p) {  // 0번까지 비었다고 적힘
+        store_u32(p, 36, 5);
+        store_u32(p, 40, 1);
+        store_u32(p, 56, 5);
+    });
     expect_broken(2, free, [](Page& p) { store_u32(p, 20, 2); });             // 자기 자신
     expect_broken(1, slotted, [](Page& p) { store_u16(p, 20, 3000); });       // 슬롯이 너무 많음
     expect_broken(1, slotted, [](Page& p) { store_u16(p, 22, 9000); });       // 페이지 밖

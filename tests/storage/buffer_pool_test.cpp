@@ -303,5 +303,54 @@ TEST_P(BufferPoolRandom, BehavesLikeSimpleModel) {
     }
 }
 
+TEST(BufferPool, HeaderCountsFreePages) {
+    const auto disk = new_disk();
+    const auto pool = open_pool(disk, 8);
+    std::vector<PageId> ids;
+    for (int i = 0; i < 3; ++i) {
+        ids.push_back(pool->allocate().id());
+    }
+    const auto expect_free = [&pool](std::uint32_t count) {
+        EXPECT_EQ(load_u32(pool->fetch(kHeaderPageId).page(), 56), count);
+        EXPECT_EQ(pool->state().free_pages, count);
+        EXPECT_EQ(count_free_pages(*pool), count);
+    };
+    expect_free(0);
+    pool->free_page(ids[0]);
+    pool->free_page(ids[2]);
+    expect_free(2);
+    pool->allocate();
+    expect_free(1);
+    pool->flush();
+    EXPECT_EQ(open_pool(disk, 8)->state().free_pages, 1U);
+    pool->allocate();
+    expect_free(0);
+    pool->allocate();
+    expect_free(0);
+    EXPECT_EQ(pool->state().pages, 5U);
+}
+
+// 개수보다 목록이 길거나 짧으면 할당할 때 드러난다.
+TEST(BufferPool, WrongFreeCountIsS010) {
+    for (const std::uint32_t wrong : {1U, 3U}) {
+        const auto disk = new_disk();
+        {
+            const auto pool = open_pool(disk, 8);
+            const PageId a = pool->allocate().id();
+            const PageId b = pool->allocate().id();
+            pool->allocate();
+            pool->free_page(a);
+            pool->free_page(b);
+            set_header_free_count(pool->fetch(kHeaderPageId).mutable_page(), wrong);
+            pool->flush();
+        }
+        const auto pool = open_pool(disk, 8);
+        expect_storage_error(StorageErrorCode::S010, [&] {
+            pool->allocate();
+            pool->allocate();
+        });
+    }
+}
+
 }  // namespace
 }  // namespace krql

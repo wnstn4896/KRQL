@@ -84,7 +84,10 @@ public:
 
     // 모든 인덱스가 테이블의 행과 일치하고, 어디에도 속하지 않는 페이지가 없는지 확인한다.
     void check_consistency() {
-        std::size_t pages = 1 + count_free_pages(pool());  // 파일 헤더
+        const std::size_t free_pages = count_free_pages(pool());
+        ASSERT_EQ(header_free_count(pool().fetch(0).page()), free_pages);
+        ASSERT_EQ(pool().state().free_pages, free_pages);
+        std::size_t pages = 1 + free_pages;  // 파일 헤더
         pages += table_pages(header_catalog_root(pool().fetch(0).page()));
         for (const auto& [name, table] : executor_->catalog().tables()) {
             pages += table_pages(table.directory);

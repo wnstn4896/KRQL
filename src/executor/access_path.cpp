@@ -1,6 +1,9 @@
 #include "executor/access_path.h"
 
+#include <cstdint>
+#include <string>
 #include <utility>
+#include <variant>
 
 namespace krql {
 namespace {
@@ -34,6 +37,34 @@ void narrow(KeyRange& range, const Comparison& comparison) {
     }
 }
 
+// 문장에 쓰는 모양. 문자열 안의 작은따옴표는 두 번 쓴다.
+std::string literal(const Value& value) {
+    if (const auto* number = std::get_if<std::int64_t>(&value)) {
+        return std::to_string(*number);
+    }
+    std::string text = "'";
+    for (const char c : std::get<std::string>(value)) {
+        text += c;
+        if (c == '\'') {
+            text += c;
+        }
+    }
+    return text + "'";
+}
+
+std::string describe_range(const KeyRange& range, const std::string& column) {
+    const auto& [lower, upper] = range;
+    if (lower && upper) {
+        if (lower->key == upper->key && lower->inclusive && upper->inclusive) {
+            return column + " = " + literal(lower->key);
+        }
+        return literal(lower->key) + (lower->inclusive ? " <= " : " < ") + column +
+               (upper->inclusive ? " <= " : " < ") + literal(upper->key);
+    }
+    return lower ? column + (lower->inclusive ? " >= " : " > ") + literal(lower->key)
+                 : column + (upper->inclusive ? " <= " : " < ") + literal(upper->key);
+}
+
 }  // namespace
 
 AccessPath choose_access_path(const TableInfo& table, const std::vector<const IndexInfo*>& indexes,
@@ -65,6 +96,15 @@ AccessPath choose_access_path(const TableInfo& table, const std::vector<const In
         }
     }
     return best;
+}
+
+std::string describe(const AccessPath& path, const TableInfo& table) {
+    if (path.index == nullptr) {
+        return "방법: 전체 읽기";
+    }
+    return "방법: " + (path.index->primary ? "기본키" : "인덱스 [" + path.index->name + "]") +
+           "\n범위: " +
+           describe_range(path.range, "[" + table.columns[path.index->column].name + "]");
 }
 
 }  // namespace krql

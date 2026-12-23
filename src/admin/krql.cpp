@@ -17,9 +17,10 @@
 #include <utility>
 #include <vector>
 
+#include "admin/session.h"
+#include "admin/shell.h"
 #include "executor/catalog.h"
 #include "executor/executor.h"
-#include "executor/shell.h"
 #include "recovery/storage_engine.h"
 
 namespace {
@@ -90,16 +91,16 @@ int create(const Options& options) {
     return krql::kExitOk;
 }
 
-int run_input(krql::Executor& executor) {
+int run_input(krql::Session& session) {
     if (::isatty(STDIN_FILENO) == 1) {
-        return krql::run_interactive(executor, std::cin, std::cout, std::cerr);
+        return krql::run_interactive(session, std::cin, std::cout, std::cerr);
     }
     std::string source{std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};
     if (std::cin.bad()) {
         std::cerr << "krql: 표준 입력을 읽지 못했습니다\n";
         return krql::kExitFailure;
     }
-    return krql::run_batch(executor, std::move(source), std::cout, std::cerr);
+    return krql::run_batch(session, std::move(source), std::cout, std::cerr);
 }
 
 int run(const Options& options) {
@@ -108,7 +109,8 @@ int run(const Options& options) {
         std::cerr << krql::describe(*engine->recovery()) << std::endl;
     }
     krql::Executor executor(*engine);
-    const int code = run_input(executor);
+    krql::Session session(*engine, executor);
+    const int code = run_input(session);
     if (code != krql::kExitFailure) {
         engine->close();
     }

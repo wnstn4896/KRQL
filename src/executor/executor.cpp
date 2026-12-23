@@ -1,7 +1,9 @@
 #include "executor/executor.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -158,8 +160,8 @@ ExecuteResult Executor::execute(const Statement& statement) {
     ExecuteResult result = std::visit(
         [this](const auto& s) -> ExecuteResult {
             using T = std::decay_t<decltype(s)>;
-            if constexpr (std::is_same_v<T, Explain> || std::is_same_v<T, Status> ||
-                          std::is_same_v<T, Check> || std::is_same_v<T, Backup>) {
+            if constexpr (std::is_same_v<T, Status> || std::is_same_v<T, Check> ||
+                          std::is_same_v<T, Backup>) {
                 throw ExecuteError(ExecuteErrorCode::E013, "아직 지원하지 않는 문장입니다");
             } else {
                 return run(s);
@@ -320,6 +322,31 @@ ExecuteResult Executor::run(const Insert& statement) {
 }
 
 ExecuteResult Executor::run(const Select& statement) {
+    return select(statement, nullptr);
+}
+
+ExecuteResult Executor::run(const Explain& statement) {
+    const StorageMetrics before = pool_->metrics();
+    const auto start = std::chrono::steady_clock::now();
+    Scan scan;
+    const QueryResult result = select(statement.query, &scan);
+    const std::chrono::duration<double, std::milli> elapsed =
+        std::chrono::steady_clock::now() - start;
+    const StorageMetrics after = pool_->metrics();
+
+    const std::uint64_t hits = after.hits - before.hits;
+    const std::uint64_t misses = after.misses - before.misses;
+    char milliseconds[64];
+    std::snprintf(milliseconds, sizeof milliseconds, "%.1f", elapsed.count());
+    return describe(scan.path, require_table(statement.query.table)) +
+           "\n읽은 행: " + std::to_string(scan.rows_read) +
+           "\n결과 행: " + std::to_string(result.rows.size()) +
+           "\n페이지 요청: " + std::to_string(hits + misses) + " (버퍼 풀 " +
+           std::to_string(hits) + ", 파일 " + std::to_string(misses) + ")" +
+           "\n시간: " + milliseconds + "ms";
+}
+
+QueryResult Executor::select(const Select& statement, Scan* scan) const {
     const TableInfo& table = require_table(statement.table);
     QueryResult result;
     std::vector<std::size_t> columns;
@@ -334,13 +361,16 @@ ExecuteResult Executor::run(const Select& statement) {
             columns.push_back(i);
         }
     }
-    for_each_match(table, statement.where, [&](RowId, Row& row) {
+    const Scan done = for_each_match(table, statement.where, [&](RowId, Row& row) {
         Row& out = result.rows.emplace_back();
         out.reserve(columns.size());
         for (const std::size_t column : columns) {
             out.push_back(row[column]);
         }
     });
+    if (scan != nullptr) {
+        *scan = done;
+    }
     return result;
 }
 
@@ -424,27 +454,31 @@ ExecuteResult Executor::run(const Delete& statement) {
     return std::to_string(targets.size()) + "행 삭제";
 }
 
-void Executor::for_each_match(const TableInfo& table, const std::optional<Condition>& where,
-                              const std::function<void(RowId, Row&)>& visit) const {
+Executor::Scan Executor::for_each_match(const TableInfo& table,
+                                        const std::optional<Condition>& where,
+                                        const std::function<void(RowId, Row&)>& visit) const {
     const Filter filter(table, where);
-    const AccessPath path = choose_access_path(table, catalog_.indexes_of(table.name), where);
-    if (path.index != nullptr) {
-        auto cursor = BTree(*pool_, path.index->root).search(path.range);
+    Scan scan{choose_access_path(table, catalog_.indexes_of(table.name), where), 0};
+    if (scan.path.index != nullptr) {
+        auto cursor = BTree(*pool_, scan.path.index->root).search(scan.path.range);
         while (const auto entry = cursor.next()) {
+            ++scan.rows_read;
             Row row = read_row(table, entry->rid);
             if (filter.matches(row)) {
                 visit(entry->rid, row);
             }
         }
-        return;
+        return scan;
     }
     auto cursor = Table(*pool_, table.directory).scan();
     while (const auto found = cursor.next()) {
+        ++scan.rows_read;
         Row row = decode_row(found->bytes, table.columns, page_name(found->id.page));
         if (filter.matches(row)) {
             visit(found->id, row);
         }
     }
+    return scan;
 }
 
 Row Executor::read_row(const TableInfo& table, RowId id) const {
