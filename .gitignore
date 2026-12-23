@@ -57,6 +57,9 @@ perf.data*
 !.env.example
 CLAUDE.md
 CLAUDE.local.md
+
+# 내부 설계 문서
+/docs/
 .claude/settings.local.json
 
 # 운영체제

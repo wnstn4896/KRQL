@@ -20,7 +20,6 @@ struct EndOfInput {};
 using ParseResult = std::variant<Statement, EndOfInput, SyntaxError>;
 
 // KRQL 텍스트를 앞에서부터 한 문장씩 읽는다.
-// 문법은 docs/01_parser_spec.md 4장과 docs/decisions.md를 따른다.
 class Parser {
 public:
     explicit Parser(std::string source);
