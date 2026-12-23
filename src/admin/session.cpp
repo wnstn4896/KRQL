@@ -4,6 +4,7 @@
 #include <string>
 #include <variant>
 
+#include "admin/backup.h"
 #include "admin/format.h"
 #include "storage/storage_error.h"
 
@@ -94,7 +95,32 @@ ExecuteResult Session::dispatch(const Statement& statement) {
     if (std::holds_alternative<Check>(statement)) {
         return check();
     }
+    if (const auto* backup = std::get_if<Backup>(&statement)) {
+        return back_up_as(backup->name);
+    }
     return executor_->execute(statement);
+}
+
+std::string Session::back_up_as(const std::string& name) {
+    if (in_transaction()) {
+        throw ExecuteError(ExecuteErrorCode::E017, "트랜잭션 중에는 백업할 수 없습니다");
+    }
+    check_backup_name(name);
+    const std::string path = (backup_root_ / name).string();
+    DirectoryBackupTarget target(backup_root_, name);
+    try {
+        const std::string text =
+            "백업 완료: " + path + " (" + describe(back_up(*engine_, target)) + ")";
+        if (log_ != nullptr) {
+            log_->write(LogLevel::Info, text);
+        }
+        return text;
+    } catch (const ExecuteError& error) {
+        if (log_ != nullptr && error.code() == ExecuteErrorCode::E020) {
+            log_->write(LogLevel::Error, path + ": " + error.what());
+        }
+        throw;
+    }
 }
 
 std::string Session::check() {

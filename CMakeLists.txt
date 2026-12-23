@@ -60,6 +60,7 @@ add_library(krql_executor STATIC
 target_link_libraries(krql_executor PUBLIC krql_parser krql_recovery PRIVATE krql_warnings)
 
 add_library(krql_admin STATIC
+  src/admin/backup.cpp
   src/admin/check.cpp
   src/admin/format.cpp
   src/admin/log.cpp

@@ -201,6 +201,26 @@ echo '점검; [학생]에서 모든 행을 조회;' > "$dir/check.krql"
 run "$dir/db" < "$dir/check.krql"
 [ $code = 0 ] && grep -q '^문제 없음$' "$dir/out" || { echo "실패: 점검 문장"; failed=1; }
 
+# 백업은 실행한 위치의 backup 아래에 만들고, 그대로 열 수 있다.
+mkdir "$dir/work"
+echo "'하나'로 백업; '하나'로 백업;" > "$dir/backup.krql"
+(cd "$dir/work" && "$bin" "$dir/db" < "$dir/backup.krql") > "$dir/out" 2> "$dir/err"; code=$?
+sed -i -E 's/\(.*\)/(N)/' "$dir/out"
+check "백업" 1 '백업 완료: backup/하나 (N)' 'E019 2번째 문장: '
+[ "$(ls -A "$dir/work/backup")" = '하나' ] && [ "$(ls -A "$dir/work/backup/하나" | tr '\n' ' ')" = 'krql.db krql.wal ' ] ||
+    { echo "실패: 백업 폴더의 내용"; failed=1; }
+cp -r "$dir/work/backup/하나" "$dir/restored"
+run_check restored
+check "백업본의 krql-check" 0 '점검: N페이지, 테이블 1개, 인덱스 1개, 행 1개 (Nms)
+문제 없음' ''
+run "$dir/restored" < "$dir/select.krql"
+check "복원한 백업" 0 '학번 | 이름
+1 | 김하늘
+(1행)' ''
+cp "$dir/db/krql.wal" "$dir/restored/krql.wal"
+run "$dir/restored" < "$dir/select.krql"
+check "원본의 WAL과 섞음" 2 '' 'S011 '
+
 if [ -w /dev/full ]; then
     "$bin" "$dir/db" < "$dir/select.krql" > /dev/full 2> "$dir/err"; code=$?
     : > "$dir/out"

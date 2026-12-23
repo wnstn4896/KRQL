@@ -20,6 +20,7 @@ enum class CheckpointReason {
     Close,
     Recovery,
     Check,
+    Backup,
 };
 
 struct CheckpointReport {
@@ -41,6 +42,9 @@ struct RecoveryReport {
 
 // 사용자에게 보여 줄 한 줄 또는 두 줄
 std::string describe(const RecoveryReport& report);
+
+// 데이터 파일과 WAL의 짝을 확인하는 무작위 번호. 0은 나오지 않는다.
+std::uint64_t new_database_id();
 
 // 버퍼 풀과 WAL을 묶어 트랜잭션, 체크포인트, 복구를 맡는다.
 //
