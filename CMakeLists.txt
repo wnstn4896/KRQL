@@ -121,6 +121,22 @@ add_executable(krql-parse src/parser/krql_parse.cpp)
 krql_program(krql-parse)
 target_link_libraries(krql-parse PRIVATE krql_parser krql_warnings)
 
+# 설치 프로그램과 해시를 만든다: cmake --build --preset windows-release --target installer
+if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
+  find_program(KRQL_ISCC ISCC
+    HINTS "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6" "C:/Program Files (x86)/Inno Setup 6")
+  if(KRQL_ISCC)
+    add_custom_target(installer
+      COMMAND ${KRQL_ISCC} /Qp /DAppVersion=${PROJECT_VERSION} /DBinDir=${CMAKE_BINARY_DIR}
+              /O${CMAKE_BINARY_DIR}/installer ${PROJECT_SOURCE_DIR}/installer/krql.iss
+      COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_BINARY_DIR}/installer
+              ${CMAKE_COMMAND} -E sha256sum KRQL-${PROJECT_VERSION}-setup.exe
+              > ${CMAKE_BINARY_DIR}/installer/SHA256SUMS.txt
+      DEPENDS krql krql-check krql-wal
+      VERBATIM)
+  endif()
+endif()
+
 if(KRQL_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
