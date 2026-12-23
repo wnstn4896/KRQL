@@ -23,10 +23,16 @@ using ParseResult = std::variant<Statement, EndOfInput, SyntaxError>;
 class Parser {
 public:
     explicit Parser(std::string source);
+    Parser(const Parser&) = delete;
+    Parser& operator=(const Parser&) = delete;
 
     // 다음 문장을 돌려준다. 입력이 끝나면 계속 EndOfInput을,
     // 오류가 난 뒤에는 계속 같은 오류를 돌려준다.
     ParseResult next();
+
+    // next()가 마지막으로 돌려준 문장의 원문. 첫 글자부터 `;`까지이고, 문장 사이의 공백과
+    // 주석은 들어가지 않는다. 다음 next()를 부르기 전까지, 문장을 돌려받았을 때만 유효하다.
+    std::string_view statement_text() const { return text_; }
 
 private:
     // 아직 쓰지 않은 토큰을 미리 본다. 필요한 만큼만 Lexer에서 가져온다.
@@ -61,6 +67,7 @@ private:
     Lexer lexer_;
     std::deque<Token> lookahead_;
     std::optional<SyntaxError> error_;
+    std::string_view text_;  // lexer_의 입력을 가리킨다.
 };
 
 }  // namespace krql

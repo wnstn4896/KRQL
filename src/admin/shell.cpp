@@ -5,6 +5,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -48,11 +49,11 @@ void print_result(std::ostream& out, const ExecuteResult& result) {
     out << '(' << query.rows.size() << "행)\n";
 }
 
-// 문장 하나를 실행하고 결과나 오류를 출력한다. number는 오류에 적을 문장 순서다.
-int run_statement(Session& session, const Statement& statement, std::size_t number,
-                  std::ostream& out, std::ostream& err) {
+// 문장 하나를 실행하고 결과나 오류를 출력한다. text는 원문, number는 오류에 적을 문장 순서다.
+int run_statement(Session& session, const Statement& statement, std::string_view text,
+                  std::size_t number, std::ostream& out, std::ostream& err) {
     try {
-        print_result(out, session.execute(statement));
+        print_result(out, session.execute(statement, text));
     } catch (const ExecuteError& error) {
         err << format_error(error, number) << '\n';
         return kExitStatementError;
@@ -69,7 +70,11 @@ int run_statement(Session& session, const Statement& statement, std::size_t numb
 }
 
 struct ParsedInput {
-    std::vector<Statement> statements;
+    struct Item {
+        Statement statement;
+        std::string text;
+    };
+    std::vector<Item> statements;
     std::optional<SyntaxError> error;
 };
 
@@ -79,7 +84,8 @@ ParsedInput parse_all(const std::string& source) {
     while (true) {
         ParseResult result = parser.next();
         if (auto* statement = std::get_if<Statement>(&result)) {
-            parsed.statements.push_back(std::move(*statement));
+            parsed.statements.push_back(
+                {std::move(*statement), std::string(parser.statement_text())});
             continue;
         }
         if (auto* error = std::get_if<SyntaxError>(&result)) {
@@ -101,7 +107,7 @@ int execute_batch(Session& session, std::string source, std::ostream& out, std::
         if (statement == nullptr) {
             return kExitOk;
         }
-        if (const int code = run_statement(session, *statement, number, out, err);
+        if (const int code = run_statement(session, *statement, parser.statement_text(), number, out, err);
             code != kExitOk) {
             return code;
         }
@@ -132,7 +138,8 @@ int execute_interactive(Session& session, std::istream& in, std::ostream& out, s
             continue;
         }
         for (std::size_t i = 0; i < parsed.statements.size(); ++i) {
-            const int code = run_statement(session, parsed.statements[i], i + 1, out, err);
+            const auto& [statement, text] = parsed.statements[i];
+            const int code = run_statement(session, statement, text, i + 1, out, err);
             if (code == kExitFailure) {
                 return code;
             }

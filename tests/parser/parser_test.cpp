@@ -369,5 +369,32 @@ TEST_P(ParserFuzz, MutatedExamples) {
     }
 }
 
+TEST(Parser, StatementTextIsExactSource) {
+    const std::string bom = "\xEF\xBB\xBF";
+    Parser parser(bom + "  -- 설명; 아님\n시작;확정;\r\n\t[학생]에서 -- 가운데\r\n  모든 행을 조회 ; "
+                        "'백업;1'로 백업;\n-- 끝");
+    std::vector<std::string> texts;
+    while (std::holds_alternative<Statement>(parser.next())) {
+        texts.emplace_back(parser.statement_text());
+    }
+    EXPECT_EQ(texts, (std::vector<std::string>{
+                         "시작;", "확정;", "[학생]에서 -- 가운데\r\n  모든 행을 조회 ;",
+                         "'백업;1'로 백업;"}));
+}
+
+// 명세의 모든 문장을 이어 붙여도 문장마다 자기 원문만 돌려준다.
+TEST(Parser, StatementTextReparsesToSameStatement) {
+    std::string source;
+    std::vector<std::string> lines = spec_lines("krql-ok");
+    for (const std::string& line : lines) {
+        source += "  " + line + "\n";
+    }
+    Parser parser(source);
+    for (const std::string& line : lines) {
+        ASSERT_TRUE(std::holds_alternative<Statement>(parser.next()));
+        EXPECT_EQ(parser.statement_text(), line);
+    }
+}
+
 }  // namespace
 }  // namespace krql

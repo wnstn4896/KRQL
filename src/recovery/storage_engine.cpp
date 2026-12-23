@@ -101,20 +101,41 @@ void StorageEngine::rollback() {
 
 void StorageEngine::checkpoint_if_needed() {
     if (wal_->size() > options_.wal_limit) {
-        checkpoint();
+        checkpoint(CheckpointReason::Limit);
     }
 }
 
-void StorageEngine::checkpoint() {
+void StorageEngine::checkpoint(CheckpointReason reason) {
     if (wal_->size() == 0) {
         return;
     }
     if (wal_->last_lsn() != 0) {
         throw std::logic_error("트랜잭션 중에 체크포인트를 하려고 했습니다");
     }
+    const CheckpointReport report = write_checkpoint(reason);
+    if (checkpoint_listener_) {
+        checkpoint_listener_(report);
+    }
+}
+
+CheckpointReport StorageEngine::write_checkpoint(CheckpointReason reason) {
+    const auto start = std::chrono::steady_clock::now();
+    CheckpointReport report;
+    report.reason = reason;
+    report.wal_size = wal_->size();
+    const std::uint64_t writes = pool_->metrics().page_writes;
     wal_->make_durable(wal_->end_lsn());
     pool_->flush();
+    report.pages = pool_->metrics().page_writes - writes;
+    if (reason == CheckpointReason::Recovery) {
+        // 파일이 열 수 있는 상태인지 확인한 뒤에만 WAL을 비운다.
+        pool_->check_file();
+    }
     wal_->reset();
+    report.milliseconds = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - start)
+                              .count();
+    return report;
 }
 
 // ---- 복구 ----
@@ -134,12 +155,7 @@ void StorageEngine::recover() {
     report.redone = redo();
     report.undone = undo(wal_->scan().unfinished);
     pool_->reload_header();
-
-    // 파일이 열 수 있는 상태인지 확인한 뒤에만 WAL을 비운다.
-    wal_->make_durable(wal_->end_lsn());
-    pool_->flush();
-    pool_->check_file();
-    wal_->reset();
+    report.checkpoint = write_checkpoint(CheckpointReason::Recovery);
     report.milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::steady_clock::now() - start)
                               .count();

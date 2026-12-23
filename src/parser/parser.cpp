@@ -72,8 +72,11 @@ ParseResult Parser::next() {
         if (at(TokenType::End)) {
             return EndOfInput{};
         }
+        // 첫 토큰만 미리 읽은 상태이고, `;`를 가져온 뒤에는 미리 읽은 토큰이 없다.
+        const std::size_t begin = lexer_.word_begin();
         Statement statement = parse_statement();
         expect(TokenType::Semicolon, "';'");
+        text_ = lexer_.source().substr(begin, lexer_.word_end() - begin);
         return statement;
     } catch (const ParseFailure& failure) {
         error_ = failure.error;

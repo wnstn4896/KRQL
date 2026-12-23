@@ -238,6 +238,7 @@ LexResult Lexer::scan() {
         }
     }
 
+    word_begin_ = offset_;
     if (current_.kind == CharKind::End) {
         return Token{TokenType::End, pos_, "", 0};
     }
