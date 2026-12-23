@@ -84,6 +84,29 @@ krql> [학생]에서 모든 행을 조회;
 build/release/krql < 문장.krql
 ```
 
+### Windows 설치 프로그램
+
+설치 프로그램은 아직 배포하지 않아 직접 만들어야 합니다. [Inno Setup 6](https://jrsoftware.org/isinfo.php)을 설치한 뒤 실행합니다.
+
+```bash
+cmake --preset windows-release
+cmake --build --preset windows-release --target installer
+```
+
+`build/windows-release/installer/`에 `KRQL-1.0.0-setup.exe`와 해시를 적은 `SHA256SUMS.txt`가 생깁니다.
+
+- 관리자 권한 없이 현재 사용자에게만 설치합니다.
+- 시작 메뉴의 `KRQL`로 열면 데이터베이스는 `문서\KRQL\data`에, 백업은 `문서\KRQL\backup`에 생깁니다.
+- 새 버전은 그대로 덮어 설치합니다. `krql`이 실행 중이면 먼저 끝내야 합니다.
+- 제거해도 `문서\KRQL`은 지우지 않습니다.
+- 코드 서명이 없어서 Windows가 "알 수 없는 게시자"라고 경고할 수 있습니다. PowerShell의 `Get-FileHash`로 계산한 값이 `SHA256SUMS.txt`와 같은지 확인하세요.
+
+설치와 제거의 시험은 시작 메뉴와 사용자 PATH를 잠시 바꾸므로 `ctest`에 넣지 않았습니다. 끝나면 PATH를 되돌리고, KRQL이 이미 설치되어 있거나 `문서\KRQL`이 있으면 시작하지 않습니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\windows\installer_test.ps1 build\windows-release\installer\KRQL-1.0.0-setup.exe
+```
+
 ### 트랜잭션과 복구
 
 `시작` 없이 실행한 문장은 하나씩 자동으로 확정합니다. 여러 문장을 묶으려면 `시작`과 `확정`(또는 `취소`)을 씁니다. 트랜잭션 중에는 프롬프트가 `krql*> `로 바뀝니다.
