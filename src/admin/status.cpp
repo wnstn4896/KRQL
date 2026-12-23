@@ -1,25 +1,9 @@
 #include "admin/status.h"
 
-#include <cstdio>
-
+#include "admin/format.h"
 #include "storage/page.h"
 
 namespace krql {
-namespace {
-
-std::string one_decimal(double value) {
-    char text[64];
-    std::snprintf(text, sizeof text, "%.1f", value);
-    return text;
-}
-
-std::string megabytes(std::uint64_t bytes) {
-    constexpr double kMegabyte = 1U << 20U;
-    return one_decimal(static_cast<double>(bytes) / kMegabyte) + "MB";
-}
-
-}  // namespace
-
 std::string describe(const StatusReport& report) {
     const auto text = [](std::uint64_t value) { return std::to_string(value); };
     const BufferPoolState& pool = report.pool;

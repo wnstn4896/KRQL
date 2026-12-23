@@ -60,7 +60,7 @@ TEST(Status, ReflectsKnownActions) {
     EXPECT_EQ(inserted.wal.fsyncs, 1U);
     EXPECT_EQ(inserted.wal_size, inserted.wal.bytes);
 
-    db.engine().checkpoint();
+    db.engine().checkpoint(CheckpointReason::Close);
     const StatusReport written = session.status();
     EXPECT_EQ(written.pool.dirty, 0U);
     EXPECT_EQ(written.storage.page_writes, 4U);

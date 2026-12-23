@@ -1,10 +1,87 @@
 #include "admin/session.h"
 
+#include <cstdint>
+#include <string>
 #include <variant>
 
-namespace krql {
+#include "admin/format.h"
+#include "storage/storage_error.h"
 
-ExecuteResult Session::execute(const Statement& statement) {
+namespace krql {
+namespace {
+
+constexpr std::size_t kMaxLoggedText = 1000;
+
+// 끝날 때 오래 걸렸으면 적는다. 오류로 끝나도 적는다.
+class SlowStatementTimer {
+public:
+    SlowStatementTimer(Log* log, const BufferPool& pool, std::chrono::milliseconds slow_time,
+                       std::string_view text)
+        : log_(log),
+          pool_(&pool),
+          slow_time_(slow_time),
+          text_(text),
+          before_(pool.metrics()),
+          start_(std::chrono::steady_clock::now()) {}
+    SlowStatementTimer(const SlowStatementTimer&) = delete;
+    SlowStatementTimer& operator=(const SlowStatementTimer&) = delete;
+
+    ~SlowStatementTimer() {
+        const auto elapsed = std::chrono::steady_clock::now() - start_;
+        if (log_ == nullptr || elapsed < slow_time_) {
+            return;
+        }
+        const StorageMetrics after = pool_->metrics();
+        const std::uint64_t reads = after.misses - before_.misses;
+        const std::uint64_t requests = after.hits - before_.hits + reads;
+        log_->write(LogLevel::Warning,
+                    "느린 문장: " +
+                        one_decimal(std::chrono::duration<double, std::milli>(elapsed).count()) +
+                        "ms, 페이지 요청 " + std::to_string(requests) + ", 파일 읽기 " +
+                        std::to_string(reads) + ": " + shorten(text_, kMaxLoggedText));
+    }
+
+private:
+    Log* log_;
+    const BufferPool* pool_;
+    std::chrono::milliseconds slow_time_;
+    std::string_view text_;
+    StorageMetrics before_;
+    std::chrono::steady_clock::time_point start_;
+};
+
+void log_error(Log* log, const StorageError& error) {
+    if (log != nullptr && error.code() != StorageErrorCode::S008) {
+        log->write(LogLevel::Error, error.what());
+    }
+}
+
+}  // namespace
+
+ExecuteResult Session::execute(const Statement& statement, std::string_view text) {
+    try {
+        const SlowStatementTimer timer(log_, engine_->pool(), slow_time_, text);
+        return dispatch(statement);
+    } catch (const StorageError& error) {
+        log_error(log_, error);
+        throw;
+    }
+}
+
+bool Session::cancel_open_transaction() {
+    try {
+        const bool cancelled = executor_->cancel_open_transaction();
+        if (cancelled && log_ != nullptr) {
+            log_->write(LogLevel::Warning, "확정하지 않은 트랜잭션을 취소했습니다");
+        }
+        return cancelled;
+    } catch (const StorageError& error) {
+        log_error(log_, error);
+        throw;
+    }
+}
+
+ExecuteResult Session::dispatch(const Statement& statement) {
     if (std::holds_alternative<Status>(statement)) {
         return describe(status());
     }

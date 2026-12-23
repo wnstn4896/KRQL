@@ -57,6 +57,7 @@ check "기본 폴더는 data" 1 '데이터베이스 생성: data' 'E001 1번째 
 
 for arguments in '--buffer-pages' '--buffer-pages 7' '--buffer-pages 8x' '--buffer-pages -8' \
                  '--wal-limit' '--wal-limit 0' '--wal-limit 1x' '--wal-limit 99999999999' \
+                 '--slow-ms' '--slow-ms -1' '--slow-ms x' \
                  '--unknown' 'a b' '--create a b' '--create --buffer-pages 8'; do
     # shellcheck disable=SC2086
     run $arguments < /dev/null
@@ -102,6 +103,50 @@ run_wal "$dir/copy"
 check "krql-wal: WAL이 없음" 2 '' 'S011 '
 run_wal --unknown
 check "krql-wal: 잘못된 사용법" 2 '' '사용법: '
+
+# 로그의 시각과 측정한 값을 뺀 내용
+log() { sed -E 's/^[^ ]+ //; s/[0-9.]+ms/Nms/g; s/[0-9.]+MB,/NMB,/g; s/[0-9]+페이지/N페이지/g' "$1"; }
+expect_log() {
+    if [ "$(log "$2")" != "$3" ]; then
+        echo "실패: $1"; cat "$2"
+        failed=1
+    fi
+}
+opened='정보 열기: N페이지, 버퍼 풀 N페이지, WAL 한도 16.0MB'
+
+[ ! -e "$dir/none" ] || { echo "실패: 없는 데이터베이스에 폴더가 생김"; failed=1; }
+mkdir "$dir/empty"
+run "$dir/empty" < /dev/null
+check "빈 폴더" 2 '' 'S006 '
+[ -z "$(ls -A "$dir/empty")" ] || { echo "실패: 빈 폴더에 파일이 생김"; failed=1; }
+
+"$bin" --create "$dir/log" > /dev/null
+[ ! -e "$dir/log/krql.log" ] || { echo "실패: 생성할 때 로그가 생김"; failed=1; }
+echo '테이블 [표]를 생성 ([번호] 정수);' > "$dir/table.krql"
+run --slow-ms 0 --wal-limit 16 "$dir/log" < "$dir/table.krql"
+check "로그를 남기며 실행" 0 '테이블 [표] 생성' ''
+expect_log "정상 종료의 로그" "$dir/log/krql.log" "$opened
+$(log "$dir/log/krql.log" | sed -n 2p)
+정보 체크포인트(종료): N페이지, WAL NMB, Nms
+정보 정상 종료"
+log "$dir/log/krql.log" | sed -n 2p | grep -q '^경고 느린 문장: .*: 테이블 \[표\]를 생성 (\[번호\] 정수);$' ||
+    { echo "실패: 느린 문장이 없음"; failed=1; }
+
+cp -r "$dir/log" "$dir/broken"
+rm "$dir/broken/krql.log"
+printf 'x' | dd of="$dir/broken/krql.db" bs=1 seek=8292 conv=notrunc 2> /dev/null
+run "$dir/broken" < "$dir/table.krql"
+check "깨진 카탈로그" 2 '' 'S003 '
+expect_log "저장소 오류의 로그" "$dir/broken/krql.log" "$opened
+오류 $(cat "$dir/err")
+오류 비정상 종료"
+
+rm "$dir/log/krql.log"
+mkdir "$dir/log/krql.log"
+echo '[표]에서 모든 행을 조회;' > "$dir/rows.krql"
+run "$dir/log" < "$dir/rows.krql"
+check "로그를 쓸 수 없어도 실행" 0 '번호
+(0행)' 'krql: 로그를 쓰지 못했습니다'
 
 if [ -w /dev/full ]; then
     "$bin" "$dir/db" < "$dir/select.krql" > /dev/full 2> "$dir/err"; code=$?

@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -14,9 +15,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "admin/log.h"
 #include "admin/session.h"
 #include "admin/shell.h"
 #include "executor/catalog.h"
@@ -28,6 +31,7 @@ namespace {
 struct Options {
     bool create = false;
     krql::StorageEngine::Options engine;
+    std::chrono::milliseconds slow_time = krql::Session::kDefaultSlowTime;
     std::filesystem::path directory = "data";
 };
 
@@ -45,7 +49,7 @@ std::optional<std::size_t> parse_number(std::string_view text, std::size_t min) 
 // 사용법에 맞지 않으면 nullopt
 std::optional<Options> parse_options(const std::vector<std::string>& arguments) {
     constexpr std::size_t kMegabyte = 1U << 20U;
-    constexpr std::size_t kMaxMegabytes = std::numeric_limits<std::uint32_t>::max();
+    constexpr std::size_t kMaxValue = std::numeric_limits<std::uint32_t>::max();
     Options options;
     std::size_t next = 0;
     if (!arguments.empty() && arguments[0] == "--create") {
@@ -63,10 +67,16 @@ std::optional<Options> parse_options(const std::vector<std::string>& arguments) 
             options.engine.buffer_pages = *pages;
         } else if (name == "--wal-limit") {
             const auto megabytes = parse_number(value, 1);
-            if (!megabytes || *megabytes > kMaxMegabytes) {
+            if (!megabytes || *megabytes > kMaxValue) {
                 return std::nullopt;
             }
             options.engine.wal_limit = *megabytes * kMegabyte;
+        } else if (name == "--slow-ms") {
+            const auto milliseconds = parse_number(value, 0);
+            if (!milliseconds || *milliseconds > kMaxValue) {
+                return std::nullopt;
+            }
+            options.slow_time = std::chrono::milliseconds(*milliseconds);
         } else {
             return std::nullopt;
         }
@@ -103,18 +113,48 @@ int run_input(krql::Session& session) {
     return krql::run_batch(session, std::move(source), std::cout, std::cerr);
 }
 
-int run(const Options& options) {
+int run_session(const Options& options, krql::Log* log) {
     const auto engine = krql::StorageEngine::open(options.directory, options.engine);
     if (engine->recovery()) {
         std::cerr << krql::describe(*engine->recovery()) << std::endl;
     }
+    if (log != nullptr) {
+        krql::log_engine(*log, *engine);
+    }
     krql::Executor executor(*engine);
-    krql::Session session(*engine, executor);
+    krql::Session session(*engine, executor, log, options.slow_time);
     const int code = run_input(session);
     if (code != krql::kExitFailure) {
         engine->close();
     }
     return code;
+}
+
+int run(const Options& options) {
+    // 데이터베이스가 없는 폴더에 로그만 남기지 않는다.
+    std::optional<krql::Log> log;
+    std::error_code ignored;
+    if (std::filesystem::exists(options.directory / "krql.db", ignored)) {
+        log.emplace(options.directory / "krql.log", std::cerr);
+    }
+    const auto write = [&log](krql::LogLevel level, const char* message) {
+        if (log) {
+            log->write(level, message);
+        }
+    };
+    try {
+        const int code = run_session(options, log ? &*log : nullptr);
+        if (code == krql::kExitFailure) {
+            write(krql::LogLevel::Error, "비정상 종료");
+        } else {
+            write(krql::LogLevel::Info, "정상 종료");
+        }
+        return code;
+    } catch (const std::exception& error) {
+        write(krql::LogLevel::Error, error.what());
+        write(krql::LogLevel::Error, "비정상 종료");
+        throw;
+    }
 }
 
 }  // namespace
@@ -123,7 +163,8 @@ int main(int argc, char** argv) {
     const auto options = parse_options({argv + 1, argv + argc});
     if (!options) {
         std::cerr << "사용법: krql --create [데이터 폴더]\n"
-                     "        krql [--buffer-pages 페이지수] [--wal-limit MB] [데이터 폴더]\n"
+                     "        krql [--buffer-pages 페이지수] [--wal-limit MB] [--slow-ms 밀리초]\n"
+                     "             [데이터 폴더]\n"
                      "데이터 폴더를 생략하면 data를 씁니다. 페이지 수는 "
                   << krql::Executor::kMinBufferPages << " 이상이어야 합니다.\n";
         return krql::kExitFailure;

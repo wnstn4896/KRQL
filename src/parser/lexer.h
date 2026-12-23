@@ -23,6 +23,13 @@ public:
     // 오류가 난 뒤에는 계속 같은 오류를 돌려준다.
     LexResult next();
 
+    // 마지막으로 읽은 어절(띄어쓰기나 기호로 나뉜 단위)이 입력에서 차지하는 바이트 범위.
+    // 키워드와 붙어 있는 조사는 같은 어절이다.
+    std::size_t word_begin() const { return word_begin_; }
+    std::size_t word_end() const { return offset_; }
+
+    std::string_view source() const { return source_; }
+
 private:
     enum class CharKind {
         Normal,
@@ -56,6 +63,7 @@ private:
 
     std::string source_;
     std::size_t offset_ = 0;
+    std::size_t word_begin_ = 0;
     Position pos_;
     Char current_;
     std::optional<Token> pending_;      // `키워드 + 조사`에서 다음에 돌려줄 조사
