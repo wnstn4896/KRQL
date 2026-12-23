@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -10,6 +11,7 @@
 #include "executor/execute_error.h"
 #include "recovery/wal.h"
 #include "storage/page.h"
+#include "storage/platform.h"
 #include "storage/storage_error.h"
 
 namespace krql {
@@ -24,12 +26,16 @@ constexpr const char* kFileNames[] = {"krql.db", "krql.wal", "krql.wal.new"};
     throw StorageError(StorageErrorCode::S006, path.string(), action + ": " + error.message());
 }
 
-void rename_or_throw(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::error_code error;
-    std::filesystem::rename(from, to, error);
-    if (error) {
-        throw_failed(from, "이름을 바꾸지 못했습니다", error);
+// Windows가 장치 이름으로 쓰는지. 확장자와 대소문자는 상관없다.
+bool is_reserved_on_windows(const std::string& name) {
+    std::string stem = name.substr(0, name.find('.'));
+    stem.erase(stem.find_last_not_of(' ') + 1);
+    std::transform(stem.begin(), stem.end(), stem.begin(),
+                   [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+    if (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))) {
+        return stem[3] >= '1' && stem[3] <= '9';
     }
+    return stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL";
 }
 
 void copy_pages(File& source, File& copy, std::uint32_t pages, std::uint64_t database_id) {
@@ -52,8 +58,7 @@ void copy_pages(File& source, File& copy, std::uint32_t pages, std::uint64_t dat
 void write_backup(StorageEngine& engine, BackupTarget& target, std::uint32_t pages) {
     const std::uint64_t id = new_database_id();
     const Lsn lsn = engine.wal().end_lsn();
-    // 이름을 바꿀 때까지 열어 두어 다른 krql이 같은 임시 폴더를 쓰지 못하게 한다.
-    const auto data = target.create_data();
+    auto data = target.create_data();
     copy_pages(*engine.pool().read_only_file(), *data, pages, id);
     sync_file(*data, "복사본");
     // WAL의 이름을 디스크에 남길 때 데이터 파일의 이름도 함께 남는다.
@@ -65,6 +70,7 @@ void write_backup(StorageEngine& engine, BackupTarget& target, std::uint32_t pag
                            "점검에서 문제 " + std::to_string(report.problem_count) +
                                "개를 찾았습니다. 첫 문제: " + report.problems.front());
     }
+    data.reset();  // Windows에서는 안의 파일이 열린 폴더의 이름을 바꿀 수 없다.
     target.publish();
 }
 
@@ -90,6 +96,8 @@ void DirectoryBackupTarget::prepare() {
     } else if (error) {
         throw_failed(root_, "폴더를 만들지 못했습니다", error);
     }
+    // 같은 곳에 백업하는 다른 krql이 같은 임시 폴더를 쓰지 못하게 한다.
+    lock_ = open_file(root_ / ".lock", OpenMode::CreateOrOpen, FileLock::Exclusive);
     if (std::filesystem::create_directory(temporary_, error)) {
         return;
     }
@@ -98,7 +106,6 @@ void DirectoryBackupTarget::prepare() {
     }
 
     // 이전에 만들다 만 백업이다. 우리가 만든 파일만 있을 때에만 지운다.
-    bool has_data = false;
     std::filesystem::directory_iterator entry(temporary_, error);
     for (; !error && entry != std::filesystem::directory_iterator(); entry.increment(error)) {
         const std::string name = entry->path().filename().string();
@@ -107,13 +114,9 @@ void DirectoryBackupTarget::prepare() {
             throw StorageError(StorageErrorCode::S006, temporary_.string(),
                                "백업이 만들지 않은 파일이 있어 지우지 않습니다 (" + name + ")");
         }
-        has_data = has_data || name == kFileNames[0];
     }
     if (error) {
         throw_failed(temporary_, "폴더를 읽지 못했습니다", error);
-    }
-    if (has_data) {
-        open_data_file(temporary_);  // 다른 krql이 백업하는 중이면 S009가 난다.
     }
     for (const char* name : kFileNames) {
         std::filesystem::remove(temporary_ / name, error);
@@ -132,12 +135,12 @@ std::unique_ptr<WalStore> DirectoryBackupTarget::wal_store() {
 }
 
 void DirectoryBackupTarget::publish() {
-    rename_or_throw(temporary_, final_);
+    rename_directory(temporary_, final_);
     try {
         sync_directory(root_);
     } catch (const StorageError&) {
         // 실패했다고 알릴 백업이 남아 있으면 안 된다.
-        rename_or_throw(final_, temporary_);
+        rename_directory(final_, temporary_);
         throw;
     }
 }
@@ -153,12 +156,15 @@ void DirectoryBackupTarget::discard() noexcept {
 void check_backup_name(const std::string& name) {
     const bool has_bad_byte = std::any_of(name.begin(), name.end(), [](char c) {
         const auto byte = static_cast<unsigned char>(c);
-        return c == '/' || byte < 0x20 || byte == 0x7F;
+        return byte < 0x20 || byte == 0x7F ||
+               std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos;
     });
-    if (name.empty() || name.size() > kMaxNameBytes || name.front() == '.' || has_bad_byte) {
+    if (name.empty() || name.size() > kMaxNameBytes || name.front() == '.' ||
+        name.back() == '.' || name.back() == ' ' || has_bad_byte || is_reserved_on_windows(name)) {
         throw ExecuteError(ExecuteErrorCode::E019,
-                           "백업 이름은 1~100바이트이고, `.`으로 시작하거나 `/`와 제어 문자를 "
-                           "쓸 수 없습니다");
+                           "백업 이름은 1~100바이트이고, `.`으로 시작하거나 `.`과 빈칸으로 끝날 "
+                           "수 없습니다. 제어 문자와 / \\ : * ? \" < > |, NUL 같은 Windows "
+                           "예약어도 쓸 수 없습니다");
     }
 }
 

@@ -1,13 +1,9 @@
 #include "admin/log.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <cerrno>
 #include <ctime>
 #include <ostream>
 #include <sstream>
-#include <system_error>
 #include <utility>
 
 #include "admin/format.h"
@@ -44,23 +40,15 @@ void log_checkpoint(Log& log, const CheckpointReport& report) {
 
 }  // namespace
 
-Log::Log(std::filesystem::path path, std::ostream& err) : path_(std::move(path)), err_(&err) {
-    do {
-        fd_ = ::open(path_.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-    } while (fd_ < 0 && errno == EINTR);
-    if (fd_ < 0) {
+Log::Log(std::filesystem::path path, std::ostream& err)
+    : path_(std::move(path)), err_(&err), file_(path_) {
+    if (!file_.is_open()) {
         report_failure(errno);
     }
 }
 
-Log::~Log() {
-    if (fd_ >= 0) {
-        ::close(fd_);  // 쓰기 결과는 write에서 이미 확인했다.
-    }
-}
-
 void Log::write(LogLevel level, std::string_view message) {
-    if (fd_ < 0) {
+    if (!file_.is_open()) {
         return;
     }
     std::string line = line_is_broken_ ? "\n" : "";
@@ -73,7 +61,7 @@ void Log::write(LogLevel level, std::string_view message) {
 
     std::size_t done = 0;
     while (done < line.size()) {
-        const ssize_t n = ::write(fd_, line.data() + done, line.size() - done);
+        const ssize_t n = file_.append(line.data() + done, line.size() - done);
         if (n > 0) {
             done += static_cast<std::size_t>(n);
         } else if (n == 0 || errno != EINTR) {
@@ -89,7 +77,7 @@ void Log::report_failure(int error) {
     if (!reported_) {
         reported_ = true;
         *err_ << "krql: 로그를 쓰지 못했습니다. 로그 없이 계속합니다 (" << path_.string() << ": "
-              << std::generic_category().message(error) << ")" << std::endl;
+              << error_message(error) << ")" << std::endl;
     }
 }
 
@@ -98,8 +86,7 @@ std::string format_log_time(std::chrono::system_clock::time_point time) {
     const auto milliseconds =
         std::chrono::duration_cast<std::chrono::milliseconds>(time - seconds).count();
     const std::time_t value = std::chrono::system_clock::to_time_t(seconds);
-    std::tm local{};
-    ::localtime_r(&value, &local);
+    const std::tm local = local_time(value);
     char date[64];
     char zone[16];
     std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", &local);

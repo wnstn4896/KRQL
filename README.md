@@ -1,4 +1,4 @@
-# KRQL
+# KRQL (Korean Query Language)
 
 자체 개발한 한글 질의 언어 **KRQL**과, 이 언어로 동작하는 학습용 단일 노드 DBMS입니다. C++20으로 작성되었습니다.
 
@@ -36,7 +36,7 @@
 
 ## 빌드와 실행
 
-Linux 또는 WSL2에서 빌드합니다. Ubuntu 24.04 기준으로 필요한 도구는 다음과 같습니다.
+Linux(WSL2 포함)와 Windows에서 빌드합니다. Ubuntu 24.04 기준으로 필요한 도구는 다음과 같습니다.
 
 ```bash
 sudo apt-get install -y build-essential cmake ninja-build git
@@ -48,6 +48,15 @@ cd KRQL
 cmake --preset release
 cmake --build --preset release
 ```
+
+Windows에서는 MinGW-w64 GCC(UCRT), CMake, Ninja가 필요하고 프리셋 이름 앞에 `windows-`를 붙입니다. Windows 10 1903 이상의 64비트와 로컬 NTFS 디스크를 지원합니다. 콘솔에 한글을 직접 입력하는 기능은 아직 준비 중이라, 지금은 UTF-8 파일을 입력으로 넘겨야 합니다.
+
+```bash
+cmake --preset windows-release
+cmake --build --preset windows-release
+```
+
+실행 파일은 `build/windows-release/krql.exe`에 생깁니다. 데이터 폴더의 형식은 두 운영체제에서 같습니다. 단, 같은 폴더를 Windows와 WSL에서 동시에 열면 안 됩니다.
 
 데이터베이스를 만들고 엽니다. 폴더를 생략하면 `data`를 씁니다.
 
@@ -152,6 +161,8 @@ krql> 'backup_01'로 백업;
 백업 완료: backup/backup_01 (42페이지, 0.3MB, 22.6ms)
 ```
 
+백업 이름은 두 운영체제에서 모두 폴더 이름으로 쓸 수 있어야 합니다. `backup/.lock`은 여러 `krql`이 동시에 백업하지 못하게 하는 빈 파일입니다.
+
 백업본은 그대로 열 수 있는 데이터 폴더입니다. 복원하려면 `krql`을 끝내고, 원래 폴더를 옮겨 둔 뒤 백업본을 **복사**합니다. 백업본을 직접 열어 고치면 더는 그 시점의 백업이 아닙니다.
 
 ```bash
@@ -188,6 +199,12 @@ ASan과 UBSan을 켠 상태로 실행합니다. 처음 구성할 때 GoogleTest�
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
+```
+
+Windows에서는 Git Bash에서 `windows-debug` 프리셋으로 실행합니다. 이 컴파일러에는 ASan이 없어 UBSan만 켭니다. GoogleTest를 내려받다가 인증서 오류(`status_code: 60`)가 나면, Git에 들어 있는 인증서 목록을 알려 줍니다.
+
+```bash
+cmake --preset windows-debug -DCMAKE_TLS_CAINFO="C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt"
 ```
 
 ## 진행 상황

@@ -11,6 +11,7 @@
 #include "admin/session.h"
 #include "admin/shell.h"
 #include "executor/executor_test_util.h"
+#include "storage/platform_test_util.h"
 
 namespace krql {
 namespace {
@@ -59,6 +60,7 @@ public:
     }
     void publish() override {
         EXPECT_EQ(unsynced_, 0);
+        EXPECT_EQ(open_, 0);
         EXPECT_TRUE(wal_published_);
         step("공개");
         base_.publish();
@@ -83,8 +85,13 @@ private:
     class Handle final : public File {
     public:
         Handle(FaultyTarget& owner, std::unique_ptr<File> file)
-            : owner_(&owner), file_(std::move(file)) {}
-        ~Handle() override { owner_->unsynced_ -= synced_ ? 0 : 1; }
+            : owner_(&owner), file_(std::move(file)) {
+            ++owner_->open_;
+        }
+        ~Handle() override {
+            owner_->unsynced_ -= synced_ ? 0 : 1;
+            --owner_->open_;
+        }
 
         ssize_t pread(void* buffer, std::size_t size, off_t offset) override {
             return file_->pread(buffer, size, offset);
@@ -150,6 +157,7 @@ private:
     int fault_at_;  // 0이면 끝까지 간다.
     int error_;     // 0이면 죽는다.
     int unsynced_ = 0;
+    int open_ = 0;
     bool wal_published_ = false;
 };
 
@@ -192,9 +200,11 @@ protected:
         ASSERT_NO_FATAL_FAILURE(copy.check_consistency());
     }
 
+    // .lock을 뺀 개수
     std::size_t entries() const {
         return static_cast<std::size_t>(
-            std::distance(fs::directory_iterator(root), fs::directory_iterator()));
+            std::count_if(fs::directory_iterator(root), fs::directory_iterator(),
+                          [](const auto& entry) { return entry.path().filename() != ".lock"; }));
     }
 
     TempDirectory directory;
@@ -262,8 +272,8 @@ TEST_F(BackupTest, KilledAnywhereLeavesNothingOrCompleteBackup) {
     int point = 1;
     for (;; ++point) {
         fs::remove_all(root);
-        FaultyTarget target(root, point, 0);
         try {
+            FaultyTarget target(root, point, 0);
             back_up(db.engine(), target);
             break;
         } catch (const Killed&) {
@@ -347,8 +357,11 @@ TEST_F(BackupTest, ExistingBackupAndForeignFilesAreKept) {
     EXPECT_TRUE(read_file(root / "본" / "krql.db") == first);
     std::ofstream(root / "파일") << "x";
     expect_error(ExecuteErrorCode::E019, "이미 있습니다", [&] { back_up_as("파일"); });
-    fs::create_symlink("없는곳", root / "연결");
-    expect_error(ExecuteErrorCode::E019, "이미 있습니다", [&] { back_up_as("연결"); });
+    std::error_code error;
+    fs::create_symlink("없는곳", root / "연결", error);  // Windows에서는 권한이 필요하다.
+    if (!error) {
+        expect_error(ExecuteErrorCode::E019, "이미 있습니다", [&] { back_up_as("연결"); });
+    }
 
     fs::create_directory(root / ".둘.tmp");
     std::ofstream(root / ".둘.tmp" / "krql.db") << "옛 내용";
@@ -361,6 +374,19 @@ TEST_F(BackupTest, ExistingBackupAndForeignFilesAreKept) {
     expect_complete(root / "둘", db.dump());
 }
 
+// 다른 krql이 백업하는 동안에는 이름이 달라도 거부하고 그쪽의 파일을 건드리지 않는다.
+TEST_F(BackupTest, SecondProcessIsRejected) {
+    DirectoryBackupTarget first(root, "본");
+    first.prepare();
+    first.create_data();
+    for (const char* name : {"본", "둘"}) {
+        EXPECT_EQ(error_in_other_process([&] { DirectoryBackupTarget(root, name).prepare(); }),
+                  StorageErrorCode::S009);
+    }
+    EXPECT_TRUE(fs::exists(root / ".본.tmp" / "krql.db"));
+    EXPECT_FALSE(fs::exists(root / ".둘.tmp"));
+}
+
 TEST_F(BackupTest, UnusableRootIsE020) {
     std::ofstream(directory.path() / "backup") << "폴더가 아님";
     expect_error(ExecuteErrorCode::E020, "", [&] { back_up_as("본"); });
@@ -370,14 +396,19 @@ TEST_F(BackupTest, UnusableRootIsE020) {
 TEST_F(BackupTest, Names) {
     const std::string longest = repeat("가", 33) + "a";
     ASSERT_EQ(longest.size(), 100U);
-    for (const std::string& name : {std::string("a"), std::string("백업 1.old"), longest}) {
+    for (const std::string& name : {std::string("a"), std::string("백업 1.old"), longest, std::string("COM0"),
+          std::string("COM12"), std::string("NULL"), std::string("a.NUL")}) {
         EXPECT_NO_THROW(check_backup_name(name)) << name;
         back_up_as(name);
         EXPECT_TRUE(fs::exists(root / name / "krql.wal"));
     }
     for (const std::string& name :
          {std::string(), longest + "a", std::string("."), std::string(".."), std::string(".a"),
-          std::string("a/b"), std::string("/a"), std::string("a\nb"), std::string("a\0b", 3)}) {
+          std::string("a/b"), std::string("/a"), std::string("a\nb"), std::string("a\0b", 3), std::string("a."),
+          std::string("a "), std::string("a\\b"), std::string("a:b"), std::string("a*"),
+          std::string("a?"), std::string("a\""), std::string("<a"), std::string("a>"),
+          std::string("a|b"), std::string("NUL"), std::string("con"), std::string("Aux.txt"),
+          std::string("prn .x"), std::string("COM1"), std::string("lpt9.old")}) {
         expect_error(ExecuteErrorCode::E019, "백업 이름은", [&] { check_backup_name(name); });
     }
 }
@@ -397,8 +428,9 @@ TEST_F(BackupTest, StatementAndLog) {
     EXPECT_EQ(err.str(),
               "E017 1번째 문장: 트랜잭션 중에는 백업할 수 없습니다\n"
               "E019 1번째 문장: 같은 이름의 백업이 이미 있습니다\n"
-              "E019 1번째 문장: 백업 이름은 1~100바이트이고, `.`으로 시작하거나 `/`와 제어 "
-              "문자를 쓸 수 없습니다\n");
+              "E019 1번째 문장: 백업 이름은 1~100바이트이고, `.`으로 시작하거나 `.`과 빈칸으로 "
+              "끝날 수 없습니다. 제어 문자와 / \\ : * ? \" < > |, NUL 같은 Windows 예약어도 쓸 수 "
+              "없습니다\n");
     EXPECT_FALSE(fs::exists(root / "둘"));
 
     db.disk().content(SimDisk::kData)[5 * kPageSize + 100] ^= 1;

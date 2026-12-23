@@ -106,7 +106,7 @@ std::string Session::back_up_as(const std::string& name) {
         throw ExecuteError(ExecuteErrorCode::E017, "트랜잭션 중에는 백업할 수 없습니다");
     }
     check_backup_name(name);
-    const std::string path = (backup_root_ / name).string();
+    const std::string path = (backup_root_ / name).generic_string();
     DirectoryBackupTarget target(backup_root_, name);
     try {
         const std::string text =

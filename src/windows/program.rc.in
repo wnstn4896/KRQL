@@ -1,0 +1,27 @@
+#include <winver.h>
+
+1 ICON "@PROJECT_SOURCE_DIR@/installer/krql.ico"
+1 24 "@PROJECT_SOURCE_DIR@/src/windows/krql.manifest"
+
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041204b0"
+    BEGIN
+      VALUE "ProductName", "KRQL"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+      VALUE "FileDescription", "KRQL DBMS (@target@)"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "OriginalFilename", "@target@.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0412, 0x04b0
+  END
+END

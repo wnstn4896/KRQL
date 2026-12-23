@@ -1,7 +1,9 @@
 #include "admin/log.h"
 
 #include <gtest/gtest.h>
+#ifndef _WIN32
 #include <sys/resource.h>
+#endif
 
 #include <csignal>
 #include <cstdlib>
@@ -13,6 +15,7 @@
 #include "admin/session.h"
 #include "admin/shell.h"
 #include "executor/executor_test_util.h"
+#include "storage/platform_test_util.h"
 
 namespace krql {
 namespace {
@@ -46,7 +49,7 @@ TEST_F(LogTest, TimeHasLocalOffset) {
     const char* old = std::getenv("TZ");
     const std::string saved = old != nullptr ? old : "";
     const auto format = [](const char* zone) {
-        ::setenv("TZ", zone, 1);
+        set_environment("TZ", zone);
         ::tzset();
         return format_log_time(std::chrono::system_clock::time_point(
             std::chrono::milliseconds(1'798'074'902'007)));
@@ -54,7 +57,7 @@ TEST_F(LogTest, TimeHasLocalOffset) {
     EXPECT_EQ(format("UTC0"), "2026-12-24T01:15:02.007+00:00");
     EXPECT_EQ(format("KST-9"), "2026-12-24T10:15:02.007+09:00");
     EXPECT_EQ(format("XXX3:30"), "2026-12-23T21:45:02.007-03:30");
-    old != nullptr ? ::setenv("TZ", saved.c_str(), 1) : ::unsetenv("TZ");
+    set_environment("TZ", saved);
     ::tzset();
 }
 
@@ -100,6 +103,7 @@ TEST_F(LogTest, FailureIsReportedOnce) {
     }
 }
 
+#ifndef _WIN32  // Windows에는 파일 크기 제한이 없다. 이어 쓰는 코드는 두 곳에서 같다.
 // 파일 크기 제한으로 줄의 중간에서 디스크가 찬 상황을 만든다.
 TEST_F(LogTest, ContinuesOnNewLineAfterPartialWrite) {
     Log log(path_, err_);
@@ -131,6 +135,7 @@ TEST_F(LogTest, ContinuesOnNewLineAfterPartialWrite) {
     const std::string text = err_.str();
     EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 1);
 }
+#endif
 
 TEST_F(LogTest, RecordsEngineEvents) {
     Database db({64, 1U << 20U});

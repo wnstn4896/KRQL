@@ -24,11 +24,12 @@ public:
     virtual void prepare() = 0;  // 빈 임시 폴더를 만든다. 만들다 만 백업의 파일은 지운다.
     virtual std::unique_ptr<File> create_data() = 0;
     virtual std::unique_ptr<WalStore> wal_store() = 0;
-    virtual void publish() = 0;           // 임시 폴더가 백업이 된다.
+    virtual void publish() = 0;           // 임시 폴더가 백업이 된다. 안의 파일은 닫혀 있어야 한다.
     virtual void discard() noexcept = 0;  // 임시 폴더를 지운다. 못 지우면 다음 백업이 지운다.
 };
 
-// root/이름에 만든다. 임시 폴더는 root/.이름.tmp다.
+// root/이름에 만든다. 임시 폴더는 root/.이름.tmp다. 준비할 때부터 사라질 때까지 root/.lock을
+// 잠가, 여러 krql이 같은 root에 동시에 백업하지 못하게 한다.
 class DirectoryBackupTarget final : public BackupTarget {
 public:
     DirectoryBackupTarget(std::filesystem::path root, const std::string& name);
@@ -44,6 +45,7 @@ private:
     std::filesystem::path root_;
     std::filesystem::path final_;
     std::filesystem::path temporary_;
+    std::unique_ptr<File> lock_;
 };
 
 struct BackupReport {
